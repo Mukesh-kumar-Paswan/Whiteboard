@@ -1,7 +1,7 @@
 const express = require('express');
 const crypto = require('crypto');
 const Board = require('../models/Board');
-const { protect, optionalAuth } = require('../middleware/authMiddleware');
+const { protect } = require('../middleware/authMiddleware');
 
 const router = express.Router();
 
@@ -37,9 +37,9 @@ router.get('/my-boards', protect, async (req, res) => {
 });
 
 // POST /api/boards
-router.post('/', optionalAuth, async (req, res) => {
+router.post('/', protect, async (req, res) => {
   try {
-    const { name, password = '', defaultPermission = 'editor', guestName = 'Guest' } = req.body;
+    const { name, password = '', defaultPermission = 'editor' } = req.body;
 
     let roomId = generateRoomId();
     while (await Board.findOne({ roomId })) {
@@ -53,8 +53,8 @@ router.post('/', optionalAuth, async (req, res) => {
     const board = await Board.create({
       roomId,
       name: name && name.trim() ? name.trim() : 'Untitled Architecture',
-      owner: req.user ? req.user._id : null,
-      ownerName: req.user ? req.user.name : guestName.trim() || 'Guest',
+      owner: req.user._id,
+      ownerName: req.user.name,
       password: password.trim(),
       defaultPermission: validPermission,
       pages: [{ id: 'page-1', name: 'Page 1', elements: [] }],
@@ -82,7 +82,7 @@ router.post('/', optionalAuth, async (req, res) => {
 });
 
 // POST /api/boards/:roomId/join
-router.post('/:roomId/join', optionalAuth, async (req, res) => {
+router.post('/:roomId/join', protect, async (req, res) => {
   try {
     const roomId = req.params.roomId.trim().toUpperCase();
     const { password = '', requestedRole } = req.body;
@@ -93,7 +93,6 @@ router.post('/:roomId/join', optionalAuth, async (req, res) => {
     }
 
     const isOwner =
-      Boolean(req.user) &&
       Boolean(board.owner) &&
       board.owner.toString() === req.user._id.toString();
 
@@ -133,7 +132,7 @@ router.post('/:roomId/join', optionalAuth, async (req, res) => {
 });
 
 // PUT /api/boards/:roomId
-router.put('/:roomId', optionalAuth, async (req, res) => {
+router.put('/:roomId', protect, async (req, res) => {
   try {
     const roomId = req.params.roomId.trim().toUpperCase();
     const { name, pages, defaultPermission, password } = req.body;
@@ -178,10 +177,10 @@ router.put('/:roomId', optionalAuth, async (req, res) => {
 });
 
 // POST /api/boards/:roomId/snapshots
-router.post('/:roomId/snapshots', optionalAuth, async (req, res) => {
+router.post('/:roomId/snapshots', protect, async (req, res) => {
   try {
     const roomId = req.params.roomId.trim().toUpperCase();
-    const { name, pages, createdBy } = req.body;
+    const { name, pages } = req.body;
 
     const board = await Board.findOne({ roomId });
     if (!board) {
@@ -193,7 +192,7 @@ router.post('/:roomId/snapshots', optionalAuth, async (req, res) => {
     const newSnapshot = {
       id: crypto.randomUUID(),
       name: name && name.trim() ? name.trim() : `Snapshot ${board.snapshots.length + 1}`,
-      createdBy: req.user ? req.user.name : createdBy || 'Guest',
+      createdBy: req.user.name,
       pages: JSON.parse(JSON.stringify(pagesToSave)),
       createdAt: new Date(),
     };
@@ -213,7 +212,7 @@ router.post('/:roomId/snapshots', optionalAuth, async (req, res) => {
 });
 
 // POST /api/boards/:roomId/snapshots/:snapshotId/restore
-router.post('/:roomId/snapshots/:snapshotId/restore', optionalAuth, async (req, res) => {
+router.post('/:roomId/snapshots/:snapshotId/restore', protect, async (req, res) => {
   try {
     const roomId = req.params.roomId.trim().toUpperCase();
     const { snapshotId } = req.params;
@@ -243,7 +242,7 @@ router.post('/:roomId/snapshots/:snapshotId/restore', optionalAuth, async (req, 
 });
 
 // DELETE /api/boards/:roomId/snapshots/:snapshotId
-router.delete('/:roomId/snapshots/:snapshotId', optionalAuth, async (req, res) => {
+router.delete('/:roomId/snapshots/:snapshotId', protect, async (req, res) => {
   try {
     const roomId = req.params.roomId.trim().toUpperCase();
     const { snapshotId } = req.params;

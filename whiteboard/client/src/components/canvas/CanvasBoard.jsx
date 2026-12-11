@@ -141,6 +141,8 @@ export default function CanvasBoard({
   cursors,
   activePageId,
   onCursorMove,
+  theme = 'light',
+  canvasBg = '#ffffff',
 }) {
   const containerRef = useRef(null);
   const trRef = useRef(null);
@@ -571,13 +573,16 @@ export default function CanvasBoard({
       ? 'cursor-default'
       : 'cursor-crosshair';
 
+  const isDark = theme === 'dark';
+  const dotColor = isDark ? 'rgba(151, 117, 250, 0.16)' : 'rgba(121, 80, 242, 0.14)';
+
   return (
     <div
       ref={containerRef}
-      className={`relative h-full w-full overflow-hidden bg-slate-950 ${cursorClass}`}
+      className={`relative h-full w-full overflow-hidden ${cursorClass}`}
       style={{
-        backgroundImage:
-          'radial-gradient(circle, rgba(148, 163, 184, 0.22) 1px, transparent 1px)',
+        backgroundColor: canvasBg,
+        backgroundImage: `radial-gradient(circle, ${dotColor} 1px, transparent 1px)`,
         backgroundSize: `${gridSpacing}px ${gridSpacing}px`,
         backgroundPosition: `${stagePos.x}px ${stagePos.y}px`,
       }}
@@ -614,6 +619,7 @@ export default function CanvasBoard({
                   isSelected={isSelected}
                   isDraggable={canDragShapes}
                   showPorts={showPorts}
+                  theme={theme}
                   onSelect={handleElementSelect}
                   onDragMove={handleElementDragMove}
                   onDragEnd={handleElementDragEnd}
@@ -633,7 +639,7 @@ export default function CanvasBoard({
                   width={el.width}
                   height={el.height}
                   fill={el.fill === 'transparent' ? 'rgba(0,0,0,0.01)' : el.fill}
-                  stroke={isSelected ? '#60A5FA' : el.stroke}
+                  stroke={isSelected ? '#7950F2' : el.stroke}
                   strokeWidth={isSelected ? Math.max(2.5, el.strokeWidth) : el.strokeWidth}
                   cornerRadius={6}
                   draggable={canDragShapes}
@@ -655,7 +661,7 @@ export default function CanvasBoard({
                   y={el.y}
                   radius={el.radius}
                   fill={el.fill === 'transparent' ? 'rgba(0,0,0,0.01)' : el.fill}
-                  stroke={isSelected ? '#60A5FA' : el.stroke}
+                  stroke={isSelected ? '#7950F2' : el.stroke}
                   strokeWidth={isSelected ? Math.max(2.5, el.strokeWidth) : el.strokeWidth}
                   draggable={canDragShapes}
                   onClick={(e) => handleElementSelect(e, el)}
@@ -673,7 +679,7 @@ export default function CanvasBoard({
                   key={el.id}
                   id={el.id}
                   points={el.points}
-                  stroke={isSelected ? '#60A5FA' : el.stroke}
+                  stroke={isSelected ? '#7950F2' : el.stroke}
                   strokeWidth={el.strokeWidth || 2.5}
                   tension={0.4}
                   lineCap="round"
@@ -695,7 +701,8 @@ export default function CanvasBoard({
                   width={el.width || 220}
                   text={el.text}
                   fontSize={el.fontSize || 18}
-                  fill={el.fill || '#F8FAFC'}
+                  fill={el.fill || (isDark ? '#F1EFEA' : '#1E1B2E')}
+                  fontFamily="Patrick Hand, cursive"
                   draggable={canDragShapes}
                   onClick={(e) => handleElementSelect(e, el)}
                   onTap={(e) => handleElementSelect(e, el)}
@@ -721,8 +728,8 @@ export default function CanvasBoard({
                 key={arrow.id}
                 id={arrow.id}
                 points={pts}
-                stroke={isSelected ? '#60A5FA' : arrow.stroke || '#94A3B8'}
-                fill={isSelected ? '#60A5FA' : arrow.stroke || '#94A3B8'}
+                stroke={isSelected ? '#7950F2' : arrow.stroke || '#5A5470'}
+                fill={isSelected ? '#7950F2' : arrow.stroke || '#5A5470'}
                 strokeWidth={isSelected ? Math.max(3, arrow.strokeWidth || 2) : arrow.strokeWidth || 2}
                 pointerLength={10}
                 pointerWidth={9}
@@ -769,9 +776,9 @@ export default function CanvasBoard({
           <Transformer
             ref={trRef}
             rotateEnabled={false}
-            borderStroke="#60A5FA"
-            anchorStroke="#60A5FA"
-            anchorFill="#0F172A"
+            borderStroke="#7950F2"
+            anchorStroke="#7950F2"
+            anchorFill={isDark ? '#1E1C29' : '#FFFFFF'}
             anchorSize={8}
             boundBoxFunc={(oldBox, newBox) => {
               if (newBox.width < 30 || newBox.height < 24) {
@@ -794,15 +801,15 @@ export default function CanvasBoard({
 
       {/* Inline Floating Text / Tech Node Editor */}
       {editingElement && !isReadOnly && (
-        <div className="absolute inset-0 z-30 flex items-center justify-center bg-slate-950/50 backdrop-blur-[1px]">
-          <div className="w-full max-w-sm rounded-xl border border-slate-700 bg-slate-900 p-4 shadow-2xl">
-            <h3 className="mb-3 text-sm font-semibold text-white">
+        <div className="absolute inset-0 z-30 flex items-center justify-center bg-black/35 backdrop-blur-[1px]">
+          <div className="sketch-card w-full max-w-sm p-5">
+            <h3 className="mb-3 text-lg font-bold">
               {editingElement.type === 'tech' ? 'Edit System Node' : 'Edit Text Label'}
             </h3>
 
             <div className="space-y-3">
               <div>
-                <label className="mb-1 block text-xs text-slate-400">
+                <label className="mb-1 block text-xs font-bold text-[var(--ink-muted)]">
                   {editingElement.type === 'tech' ? 'Title' : 'Text'}
                 </label>
                 <input
@@ -814,13 +821,13 @@ export default function CanvasBoard({
                     if (e.key === 'Enter') commitTextEdit();
                     if (e.key === 'Escape') setEditingElement(null);
                   }}
-                  className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white outline-none focus:border-blue-500"
+                  className="sketch-input w-full px-3 py-2 text-sm font-bold"
                 />
               </div>
 
               {editingElement.type === 'tech' && (
                 <div>
-                  <label className="mb-1 block text-xs text-slate-400">
+                  <label className="mb-1 block text-xs font-bold text-[var(--ink-muted)]">
                     Subtitle / Notes
                   </label>
                   <input
@@ -832,7 +839,7 @@ export default function CanvasBoard({
                       if (e.key === 'Escape') setEditingElement(null);
                     }}
                     placeholder="e.g., Port 5432, Read Replicas"
-                    className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white outline-none focus:border-blue-500"
+                    className="sketch-input w-full px-3 py-2 text-sm font-bold"
                   />
                 </div>
               )}
@@ -842,14 +849,14 @@ export default function CanvasBoard({
               <button
                 type="button"
                 onClick={() => setEditingElement(null)}
-                className="rounded-lg border border-slate-700 px-3 py-1.5 text-xs font-medium text-slate-300 hover:bg-slate-800"
+                className="sketch-btn bg-[var(--surface)] px-3 py-1.5 text-xs font-bold hover:bg-[var(--hover-bg)]"
               >
                 Cancel
               </button>
               <button
                 type="button"
                 onClick={commitTextEdit}
-                className="rounded-lg bg-blue-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-blue-500"
+                className="sketch-btn bg-[var(--accent)] px-4 py-1.5 text-xs font-bold text-white hover:bg-[var(--accent-hover)]"
               >
                 Save
               </button>

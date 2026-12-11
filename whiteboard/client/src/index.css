@@ -1,5 +1,53 @@
 @import "tailwindcss";
 
+:root {
+  --paper-bg: #FAF7F0;
+  --paper-line: rgba(21, 170, 191, 0.13);
+  --paper-dot: rgba(121, 80, 242, 0.18);
+  --surface: #FFFFFF;
+  --surface-lavender: #F3F0FF;
+  --surface-mint: #E6FCF5;
+  --surface-muted: #F3EFE6;
+  --ink: #1E1B2E;
+  --ink-muted: #5A5470;
+  --border-ink: #1E1B2E;
+  --shadow-ink: #1E1B2E;
+  --coral: #E05A47;
+  --teal: #15AABF;
+  --marigold: #F59F00;
+  --violet: #7950F2;
+  --leaf: #2F9E44;
+  --accent: #7950F2;
+  --accent-hover: #6741D9;
+  --accent-soft: #F3F0FF;
+  --accent-soft-ink: #5F3DC4;
+  --hover-bg: #F3F0FF;
+}
+
+.dark {
+  --paper-bg: #13121A;
+  --paper-line: rgba(56, 217, 169, 0.08);
+  --paper-dot: rgba(151, 117, 250, 0.18);
+  --surface: #1E1C29;
+  --surface-lavender: #29253D;
+  --surface-mint: #182E2B;
+  --surface-muted: #272436;
+  --ink: #F1EFEA;
+  --ink-muted: #A5A1B8;
+  --border-ink: #534D70;
+  --shadow-ink: #08070C;
+  --coral: #FF7A66;
+  --teal: #38D9A9;
+  --marigold: #FCC419;
+  --violet: #9775FA;
+  --leaf: #51CF66;
+  --accent: #9775FA;
+  --accent-hover: #845EF7;
+  --accent-soft: #2D274B;
+  --accent-soft-ink: #E5DBFF;
+  --hover-bg: #29253D;
+}
+
 html,
 body,
 #root {
@@ -8,10 +56,144 @@ body,
   margin: 0;
   padding: 0;
   overflow: hidden;
-  font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  background-color: var(--paper-bg);
+  color: var(--ink);
+  font-family: "Patrick Hand", cursive, sans-serif;
+  letter-spacing: 0.015em;
 }
 
-/* Subtle custom scrollbars for drawers, modals, and dashboard */
+h1,
+h2,
+h3,
+h4,
+button,
+.font-display {
+  font-family: "Fredoka", "Patrick Hand", cursive, sans-serif;
+}
+
+.font-hand {
+  font-family: "Patrick Hand", cursive, sans-serif;
+}
+
+.font-indie {
+  font-family: "Indie Flower", "Patrick Hand", cursive, sans-serif;
+}
+
+/* Warm Linen / Night-Ink Paper with subtle notebook lines & dots */
+.sketch-paper {
+  background-color: var(--paper-bg);
+  background-image:
+    radial-gradient(circle, var(--paper-dot) 1.4px, transparent 1.4px),
+    linear-gradient(to bottom, transparent 27px, var(--paper-line) 28px);
+  background-size: 28px 28px, 100% 28px;
+}
+
+/* Irregular & Curved Hand-Drawn Containers */
+.sketch-card {
+  background-color: var(--surface);
+  color: var(--ink);
+  border: 3px solid var(--border-ink);
+  border-radius: 34px 72px 28px 64px / 58px 30px 68px 34px;
+  box-shadow: 5px 5px 0px var(--shadow-ink);
+}
+
+.sketch-card-alt {
+  background-color: var(--surface);
+  color: var(--ink);
+  border: 3px solid var(--border-ink);
+  border-radius: 64px 28px 56px 32px / 32px 62px 28px 54px;
+  box-shadow: 5px 5px 0px var(--shadow-ink);
+}
+
+.sketch-island {
+  background-color: var(--surface);
+  color: var(--ink);
+  border: 3px solid var(--border-ink);
+  border-radius: 26px 42px 24px 38px / 36px 22px 40px 26px;
+  box-shadow: 4px 4px 0px var(--shadow-ink);
+}
+
+.sketch-btn {
+  border: 3px solid var(--border-ink);
+  border-radius: 255px 28px 225px 32px / 32px 225px 28px 255px;
+  box-shadow: 3px 3px 0px var(--shadow-ink);
+  transition: transform 0.12s ease, box-shadow 0.12s ease, background-color 0.15s ease;
+}
+
+.sketch-btn:hover:not(:disabled) {
+  transform: translate(1.5px, 1.5px);
+  box-shadow: 1.5px 1.5px 0px var(--shadow-ink);
+}
+
+.sketch-btn:active:not(:disabled) {
+  transform: translate(3px, 3px);
+  box-shadow: 0px 0px 0px var(--shadow-ink);
+}
+
+.sketch-input {
+  background-color: var(--surface);
+  color: var(--ink);
+  border: 3px solid var(--border-ink);
+  border-radius: 26px 48px 22px 42px / 42px 24px 46px 26px;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
+}
+
+.sketch-input:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 3px 3px 0px var(--accent);
+}
+
+/* Animal & Doodle Animations */
+@keyframes animalHop {
+  0%, 100% { transform: translateY(0) rotate(-2deg); }
+  45% { transform: translateY(-12px) rotate(3deg); }
+  65% { transform: translateY(-3px) rotate(-1deg); }
+}
+
+@keyframes animalWiggle {
+  0%, 100% { transform: rotate(-3deg) scale(1); }
+  50% { transform: rotate(4deg) scale(1.03); }
+}
+
+@keyframes animalFloat {
+  0%, 100% { transform: translate(0, 0) rotate(0deg); }
+  50% { transform: translate(6px, -10px) rotate(3deg); }
+}
+
+@keyframes animalFlutter {
+  0%, 100% { transform: translate(0, 0) rotate(-4deg) scaleX(1); }
+  25% { transform: translate(8px, -7px) rotate(3deg) scaleX(0.92); }
+  50% { transform: translate(14px, 2px) rotate(6deg) scaleX(1); }
+  75% { transform: translate(5px, 8px) rotate(-2deg) scaleX(0.92); }
+}
+
+@keyframes animalPeek {
+  0%, 100% { transform: translateY(4px); }
+  50% { transform: translateY(-5px); }
+}
+
+.animate-hop {
+  animation: animalHop 3.2s ease-in-out infinite;
+}
+
+.animate-wiggle {
+  animation: animalWiggle 3.8s ease-in-out infinite;
+}
+
+.animate-float {
+  animation: animalFloat 4.8s ease-in-out infinite;
+}
+
+.animate-flutter {
+  animation: animalFlutter 6s ease-in-out infinite;
+}
+
+.animate-peek {
+  animation: animalPeek 4.2s ease-in-out infinite;
+}
+
+/* Subtle custom scrollbars */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -22,10 +204,10 @@ body,
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(148, 163, 184, 0.3);
+  background: rgba(121, 80, 242, 0.3);
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(148, 163, 184, 0.5);
+  background: rgba(121, 80, 242, 0.5);
 }

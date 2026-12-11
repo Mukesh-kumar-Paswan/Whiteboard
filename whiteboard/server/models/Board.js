@@ -103,7 +103,7 @@ const boardSchema = new mongoose.Schema(
     },
     ownerName: {
       type: String,
-      default: 'Guest',
+      default: '',
     },
     password: {
       type: String,

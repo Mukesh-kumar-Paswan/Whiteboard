@@ -3,6 +3,8 @@ import { useLocation, useNavigate, useParams, useSearchParams } from 'react-rout
 import { Lock, ArrowLeft } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useSocket } from '../context/SocketContext';
+import { useTheme } from '../context/ThemeContext';
+import { useToast } from '../context/ToastContext';
 import api from '../utils/api';
 import CanvasBoard from '../components/canvas/CanvasBoard';
 import { TECH_NODE_PRESETS } from '../components/canvas/TechNode';
@@ -25,9 +27,12 @@ export default function WhiteboardRoom() {
 
   const { user } = useAuth();
   const { socket, isConnected } = useSocket();
+  const { theme, toggleTheme } = useTheme();
+  const { addToast } = useToast();
 
   const stageRef = useRef(null);
   const isChatOpenRef = useRef(false);
+  const prevUsersRef = useRef(null);
 
   // Room loading & access gate state
   const [loading, setLoading] = useState(true);
@@ -55,9 +60,15 @@ export default function WhiteboardRoom() {
   const [roomUsers, setRoomUsers] = useState([]);
   const [cursors, setCursors] = useState({});
 
+  const [canvasBg, setCanvasBg] = useState(() => {
+    return theme === 'dark' ? '#13121A' : '#FAF7F0';
+  });
+
   // Canvas & tool state
   const [activeTool, setActiveTool] = useState('select');
-  const [strokeColor, setStrokeColor] = useState('#F8FAFC');
+  const [strokeColor, setStrokeColor] = useState(() => {
+    return theme === 'dark' ? '#F1EFEA' : '#1E1B2E';
+  });
   const [fillColor, setFillColor] = useState('transparent');
   const [strokeWidth, setStrokeWidth] = useState(2);
   const [selectedId, setSelectedId] = useState(null);
@@ -77,6 +88,18 @@ export default function WhiteboardRoom() {
   const [unreadCount, setUnreadCount] = useState(0);
 
   const isReadOnly = permission === 'viewer';
+
+  const handleToggleTheme = useCallback(() => {
+    const next = theme === 'light' ? 'dark' : 'light';
+    toggleTheme();
+    addToast(next === 'dark' ? 'Switched to Dark Mode' : 'Switched to Light Mode', 'info');
+    setCanvasBg(next === 'dark' ? '#13121A' : '#FAF7F0');
+    setStrokeColor((c) => {
+      if (next === 'dark' && c.toLowerCase() === '#1e1b2e') return '#F1EFEA';
+      if (next === 'light' && c.toLowerCase() === '#f1efea') return '#1E1B2E';
+      return c;
+    });
+  }, [theme, toggleTheme, addToast]);
 
   useEffect(() => {
     isChatOpenRef.current = isChatOpen;
@@ -156,7 +179,23 @@ export default function WhiteboardRoom() {
       activePageId,
     });
 
-    const handleRoomUsers = (users) => setRoomUsers(users);
+    const handleRoomUsers = (users) => {
+      const nextMap = new Map(users.map((u) => [u.socketId, u]));
+      if (prevUsersRef.current !== null) {
+        for (const [sid, u] of nextMap.entries()) {
+          if (!prevUsersRef.current.has(sid) && u.userId !== user._id) {
+            addToast(`${u.userName || 'A collaborator'} joined the board`, 'info');
+          }
+        }
+        for (const [sid, prevU] of prevUsersRef.current.entries()) {
+          if (!nextMap.has(sid) && prevU.userId !== user._id) {
+            addToast(`${prevU.userName || 'A collaborator'} left the board`, 'info');
+          }
+        }
+      }
+      prevUsersRef.current = nextMap;
+      setRoomUsers(users);
+    };
 
     const handleCursorUpdate = (cursor) => {
       setCursors((prev) => ({ ...prev, [cursor.socketId]: cursor }));
@@ -302,12 +341,19 @@ export default function WhiteboardRoom() {
       const key = e.key.toLowerCase();
       const toolMap = {
         v: 'select',
+        1: 'select',
         h: 'pan',
+        2: 'pan',
         p: 'pencil',
+        3: 'pencil',
         r: 'rect',
+        4: 'rect',
         c: 'circle',
+        5: 'circle',
         a: 'arrow',
+        6: 'arrow',
         t: 'text',
+        7: 'text',
       };
       if (toolMap[key]) {
         setActiveTool(toolMap[key]);
@@ -379,6 +425,7 @@ export default function WhiteboardRoom() {
     if (!window.confirm(`Clear all elements on "${activePage.name}"?`)) return;
     handleElementsChange([], true);
     setSelectedId(null);
+    addToast('Canvas cleared', 'warning');
   };
 
   // Save & Meta actions
@@ -387,8 +434,10 @@ export default function WhiteboardRoom() {
     setSaveStatus('saving');
     try {
       await api.put(`/boards/${roomId}`, { name: boardMeta.name, pages });
+      addToast('Sketch saved to cloud!', 'success');
     } catch (err) {
       console.error('Manual save failed:', err);
+      addToast('Failed to save sketch', 'error');
     } finally {
       setSaveStatus('saved');
     }
@@ -404,8 +453,10 @@ export default function WhiteboardRoom() {
         defaultPermission: boardMeta.defaultPermission,
         hasPassword: boardMeta.hasPassword,
       });
+      addToast(`Renamed board to '${newName}'`, 'success');
     } catch (err) {
       console.error('Rename failed:', err);
+      addToast('Failed to rename board', 'error');
     }
   };
 
@@ -426,6 +477,7 @@ export default function WhiteboardRoom() {
       defaultPermission: data.defaultPermission,
       hasPassword: data.hasPassword,
     });
+    addToast('Room security settings updated', 'success');
   };
 
   // Snapshots actions
@@ -436,6 +488,7 @@ export default function WhiteboardRoom() {
       createdBy: user?.name || 'Guest',
     });
     setSnapshots(data.snapshots || []);
+    addToast('Version snapshot saved!', 'success');
   };
 
   const handleRestoreSnapshot = async (snapshotId) => {
@@ -445,12 +498,14 @@ export default function WhiteboardRoom() {
       setActivePageId(data.pages[0].id);
       setSelectedId(null);
       socket?.emit('snapshot-restored', { roomId, pages: data.pages });
+      addToast('Snapshot restored!', 'info');
     }
   };
 
   const handleDeleteSnapshot = async (snapshotId) => {
     const { data } = await api.delete(`/boards/${roomId}/snapshots/${snapshotId}`);
     setSnapshots(data.snapshots || []);
+    addToast('Snapshot deleted', 'warning');
   };
 
   // Export PNG
@@ -467,6 +522,7 @@ export default function WhiteboardRoom() {
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
+      addToast('Sketch exported!', 'success');
     });
   };
 
@@ -489,20 +545,20 @@ export default function WhiteboardRoom() {
   // Password Gate UI
   if (needsPassword) {
     return (
-      <div className="flex h-screen w-screen items-center justify-center bg-slate-950 px-4">
-        <div className="w-full max-w-sm rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl">
+      <div className="sketch-paper flex h-screen w-screen items-center justify-center px-4">
+        <div className="sketch-card w-full max-w-sm p-6">
           <div className="mb-4 flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-500/15 text-amber-400">
+            <div className="sketch-btn flex h-10 w-10 items-center justify-center bg-[#ffb703]/25 text-[#b45309] dark:text-[#ffb703]">
               <Lock className="h-5 w-5" />
             </div>
             <div>
-              <h1 className="text-base font-semibold text-white">Password Required</h1>
-              <p className="text-xs text-slate-400">{passwordRoomName}</p>
+              <h1 className="text-lg font-bold">Password Required</h1>
+              <p className="text-xs font-bold text-[var(--ink-muted)]">{passwordRoomName}</p>
             </div>
           </div>
 
           {passwordError && (
-            <div className="mb-3 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-300">
+            <div className="mb-3 rounded-xl border-2 border-[#ff6b6b] bg-[#ff6b6b]/15 px-3 py-2 text-xs font-bold text-[#e03131] dark:text-[#ff8787]">
               {passwordError}
             </div>
           )}
@@ -521,19 +577,19 @@ export default function WhiteboardRoom() {
               onChange={(e) => setPasswordInput(e.target.value)}
               placeholder="Enter room password"
               required
-              className="w-full rounded-lg border border-slate-800 bg-slate-950 px-3 py-2.5 text-sm text-white placeholder-slate-500 outline-none focus:border-blue-500"
+              className="sketch-input w-full px-3 py-2.5 text-sm font-bold"
             />
             <div className="flex gap-2">
               <button
                 type="button"
                 onClick={() => navigate('/dashboard')}
-                className="flex-1 rounded-lg border border-slate-700 py-2 text-xs font-medium text-slate-300 hover:bg-slate-800"
+                className="sketch-btn flex-1 bg-[var(--surface)] py-2 text-xs font-bold hover:bg-[var(--hover-bg)]"
               >
                 Back
               </button>
               <button
                 type="submit"
-                className="flex-1 rounded-lg bg-blue-600 py-2 text-xs font-semibold text-white hover:bg-blue-500"
+                className="sketch-btn flex-1 bg-[var(--accent)] py-2 text-xs font-bold text-white hover:bg-[var(--accent-hover)]"
               >
                 Unlock Room
               </button>
@@ -547,10 +603,10 @@ export default function WhiteboardRoom() {
   // Loading UI
   if (loading) {
     return (
-      <div className="flex h-screen w-screen items-center justify-center bg-slate-950 text-slate-300">
-        <div className="flex items-center gap-3">
-          <div className="h-5 w-5 animate-spin rounded-full border-2 border-blue-500 border-t-transparent" />
-          <span className="text-sm font-medium">Joining room {roomId}...</span>
+      <div className="sketch-paper flex h-screen w-screen items-center justify-center">
+        <div className="sketch-island flex items-center gap-3 px-5 py-3">
+          <div className="h-5 w-5 animate-spin rounded-full border-2 border-[var(--accent)] border-t-transparent" />
+          <span className="font-hand text-base font-bold">Joining room {roomId}...</span>
         </div>
       </div>
     );
@@ -559,34 +615,57 @@ export default function WhiteboardRoom() {
   // Error UI
   if (loadError) {
     return (
-      <div className="flex h-screen w-screen flex-col items-center justify-center gap-4 bg-slate-950 px-4 text-center">
-        <p className="text-base font-semibold text-white">{loadError}</p>
-        <button
-          type="button"
-          onClick={() => navigate('/dashboard')}
-          className="flex items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-500"
-        >
-          <ArrowLeft className="h-4 w-4" />
-          <span>Back to Dashboard</span>
-        </button>
+      <div className="sketch-paper flex h-screen w-screen flex-col items-center justify-center gap-4 px-4 text-center">
+        <div className="sketch-card p-6">
+          <p className="mb-4 text-base font-bold">{loadError}</p>
+          <button
+            type="button"
+            onClick={() => navigate('/dashboard')}
+            className="sketch-btn mx-auto flex items-center gap-1.5 bg-[var(--accent)] px-4 py-2 text-xs font-bold text-white hover:bg-[var(--accent-hover)]"
+          >
+            <ArrowLeft className="h-4 w-4" />
+            <span>Back to Dashboard</span>
+          </button>
+        </div>
       </div>
     );
   }
 
   return (
-    <div className="flex h-screen w-screen flex-col overflow-hidden bg-slate-950 text-slate-100">
+    <div className="relative h-screen w-screen overflow-hidden">
+      <main className="relative h-full w-full">
+        <CanvasBoard
+          stageRef={stageRef}
+          elements={activeElements}
+          onElementsChange={handleElementsChange}
+          activeTool={activeTool}
+          setActiveTool={setActiveTool}
+          strokeColor={strokeColor}
+          fillColor={fillColor}
+          strokeWidth={strokeWidth}
+          selectedId={selectedId}
+          setSelectedId={setSelectedId}
+          stageScale={stageScale}
+          setStageScale={setStageScale}
+          stagePos={stagePos}
+          setStagePos={setStagePos}
+          isFlowPlaying={isFlowPlaying}
+          isReadOnly={isReadOnly}
+          cursors={cursors}
+          activePageId={activePageId}
+          onCursorMove={handleCursorMove}
+          theme={theme}
+          canvasBg={canvasBg}
+        />
+      </main>
+
       <TopBar
         boardName={boardMeta.name}
         onRenameBoard={handleRenameBoard}
         roomId={roomId}
-        pages={pages}
-        activePageId={activePageId}
-        onSelectPage={(id) => {
-          setActivePageId(id);
-          setSelectedId(null);
-        }}
-        onAddPage={handleAddPage}
-        onDeletePage={handleDeletePage}
+        activeTool={activeTool}
+        setActiveTool={setActiveTool}
+        onAddTechNode={handleAddTechNode}
         isFlowPlaying={isFlowPlaying}
         onToggleFlow={() => setIsFlowPlaying((p) => !p)}
         onOpenSnapshots={() => setIsSnapshotsOpen(true)}
@@ -596,72 +675,57 @@ export default function WhiteboardRoom() {
         unreadCount={unreadCount}
         onManualSave={handleManualSave}
         saveStatus={saveStatus}
+        onClearPage={handleClearPage}
         roomUsers={roomUsers}
         isReadOnly={isReadOnly}
         onBackToDashboard={() => navigate('/dashboard')}
+        theme={theme}
+        onToggleTheme={handleToggleTheme}
+        canvasBg={canvasBg}
+        onChangeCanvasBg={setCanvasBg}
       />
 
-      <div className="relative flex flex-1 overflow-hidden">
-        <LeftToolbar
-          activeTool={activeTool}
-          setActiveTool={setActiveTool}
-          strokeColor={strokeColor}
-          setStrokeColor={setStrokeColor}
-          fillColor={fillColor}
-          setFillColor={setFillColor}
-          strokeWidth={strokeWidth}
-          setStrokeWidth={setStrokeWidth}
-          onAddTechNode={handleAddTechNode}
-          selectedId={selectedId}
-          onDeleteSelected={handleDeleteSelected}
-          isReadOnly={isReadOnly}
-        />
+      <LeftToolbar
+        strokeColor={strokeColor}
+        setStrokeColor={setStrokeColor}
+        fillColor={fillColor}
+        setFillColor={setFillColor}
+        strokeWidth={strokeWidth}
+        setStrokeWidth={setStrokeWidth}
+        selectedId={selectedId}
+        onDeleteSelected={handleDeleteSelected}
+        isReadOnly={isReadOnly}
+        theme={theme}
+      />
 
-        <main className="relative flex-1 overflow-hidden">
-          <CanvasBoard
-            stageRef={stageRef}
-            elements={activeElements}
-            onElementsChange={handleElementsChange}
-            activeTool={activeTool}
-            setActiveTool={setActiveTool}
-            strokeColor={strokeColor}
-            fillColor={fillColor}
-            strokeWidth={strokeWidth}
-            selectedId={selectedId}
-            setSelectedId={setSelectedId}
-            stageScale={stageScale}
-            setStageScale={setStageScale}
-            stagePos={stagePos}
-            setStagePos={setStagePos}
-            isFlowPlaying={isFlowPlaying}
-            isReadOnly={isReadOnly}
-            cursors={cursors}
-            activePageId={activePageId}
-            onCursorMove={handleCursorMove}
-          />
-        </main>
+      <BottomBar
+        canUndo={undoStack.length > 0}
+        canRedo={redoStack.length > 0}
+        onUndo={handleUndo}
+        onRedo={handleRedo}
+        stageScale={stageScale}
+        onZoomIn={handleZoomIn}
+        onZoomOut={handleZoomOut}
+        onResetView={handleResetView}
+        pages={pages}
+        activePageId={activePageId}
+        onSelectPage={(id) => {
+          setActivePageId(id);
+          setSelectedId(null);
+        }}
+        onAddPage={handleAddPage}
+        onDeletePage={handleDeletePage}
+        saveStatus={saveStatus}
+        isReadOnly={isReadOnly}
+      />
 
-        <BottomBar
-          canUndo={undoStack.length > 0}
-          canRedo={redoStack.length > 0}
-          onUndo={handleUndo}
-          onRedo={handleRedo}
-          stageScale={stageScale}
-          onZoomIn={handleZoomIn}
-          onZoomOut={handleZoomOut}
-          onResetView={handleResetView}
-          onClearPage={handleClearPage}
-          isReadOnly={isReadOnly}
-        />
-
-        <ChatDrawer
-          isOpen={isChatOpen}
-          onClose={() => setIsChatOpen(false)}
-          messages={messages}
-          currentUserId={user?._id}
-          onSendMessage={handleSendMessage}
-        />
-      </div>
+      <ChatDrawer
+        isOpen={isChatOpen}
+        onClose={() => setIsChatOpen(false)}
+        messages={messages}
+        currentUserId={user?._id}
+        onSendMessage={handleSendMessage}
+      />
 
       <ShareModal
         isOpen={isShareOpen}

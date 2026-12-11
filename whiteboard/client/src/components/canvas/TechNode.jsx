@@ -62,6 +62,7 @@ export default function TechNode({
   isSelected,
   isDraggable,
   showPorts,
+  theme = 'light',
   onSelect,
   onDragMove,
   onDragEnd,
@@ -72,7 +73,13 @@ export default function TechNode({
   const width = element.width || preset.width;
   const height = element.height || preset.height;
   const accent = element.stroke || preset.accent;
-  const bgFill = element.fill || '#0F172A';
+  const isDark = theme === 'dark';
+  const bgFill =
+    element.fill && element.fill !== '#0F172A'
+      ? element.fill
+      : isDark
+      ? '#232329'
+      : '#FFFFFF';
 
   return (
     <Group
@@ -93,12 +100,12 @@ export default function TechNode({
         width={width}
         height={height}
         fill={bgFill}
-        stroke={isSelected ? '#60A5FA' : accent}
+        stroke={isSelected ? '#6965DB' : accent}
         strokeWidth={isSelected ? 2.5 : 1.5}
         cornerRadius={10}
         shadowColor="#000000"
         shadowBlur={isSelected ? 16 : 8}
-        shadowOpacity={0.35}
+        shadowOpacity={isDark ? 0.35 : 0.1}
         shadowOffsetY={4}
       />
 
@@ -142,7 +149,7 @@ export default function TechNode({
         text={element.label || preset.label}
         fontSize={13}
         fontStyle="bold"
-        fill="#F8FAFC"
+        fill={isDark ? '#F8FAFC' : '#1E1E1E'}
         ellipsis={true}
         wrap="none"
         listening={false}
@@ -155,7 +162,7 @@ export default function TechNode({
         width={width - 24}
         text={element.subtitle ?? preset.subtitle}
         fontSize={10.5}
-        fill="#94A3B8"
+        fill={isDark ? '#94A3B8' : '#64748B'}
         ellipsis={true}
         wrap="none"
         listening={false}

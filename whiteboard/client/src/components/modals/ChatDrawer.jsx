@@ -110,17 +110,17 @@ export default function ChatDrawer({
   };
 
   return (
-    <aside className="fixed top-14 right-0 bottom-0 z-30 flex w-80 max-w-full flex-col border-l border-slate-800 bg-slate-900/95 shadow-2xl backdrop-blur">
+    <aside className="sketch-card fixed top-16 right-3 bottom-16 z-30 flex w-80 max-w-[calc(100vw-24px)] flex-col">
       {/* Header */}
-      <div className="flex items-center justify-between border-b border-slate-800 px-4 py-3">
+      <div className="flex items-center justify-between border-b-2 border-[var(--border-ink)] px-4 py-3">
         <div className="flex items-center gap-2">
-          <MessageSquare className="h-4 w-4 text-blue-400" />
-          <h2 className="text-sm font-semibold text-white">Room Chat</h2>
+          <MessageSquare className="h-4 w-4 text-[var(--accent)]" />
+          <h2 className="text-base font-bold">Room Chat</h2>
         </div>
         <button
           type="button"
           onClick={onClose}
-          className="rounded-lg p-1 text-slate-400 transition hover:bg-slate-800 hover:text-white"
+          className="sketch-btn bg-[var(--surface)] p-1 text-[var(--ink-muted)] hover:text-[var(--ink)]"
         >
           <X className="h-4 w-4" />
         </button>
@@ -130,8 +130,8 @@ export default function ChatDrawer({
       <div className="flex-1 space-y-3 overflow-y-auto p-4">
         {messages.length === 0 ? (
           <div className="flex h-full flex-col items-center justify-center text-center">
-            <p className="text-xs font-medium text-slate-400">No messages yet</p>
-            <p className="mt-1 text-[11px] text-slate-500">
+            <p className="font-hand text-base font-bold text-[var(--ink-muted)]">No messages yet</p>
+            <p className="mt-1 text-xs font-bold text-[var(--ink-muted)] opacity-75">
               Send a message or record a quick voice note.
             </p>
           </div>
@@ -143,18 +143,16 @@ export default function ChatDrawer({
                 key={msg.id}
                 className={`flex flex-col ${isOwn ? 'items-end' : 'items-start'}`}
               >
-                <div className="mb-1 flex items-center gap-1.5 text-[10px] text-slate-500">
-                  <span className="font-medium text-slate-400">
-                    {isOwn ? 'You' : msg.senderName || 'Guest'}
-                  </span>
+                <div className="mb-1 flex items-center gap-1.5 text-[10px] font-bold text-[var(--ink-muted)]">
+                  <span>{isOwn ? 'You' : msg.senderName || 'User'}</span>
                   <span>{formatTime(msg.createdAt)}</span>
                 </div>
 
                 <div
-                  className={`max-w-[85%] rounded-xl px-3 py-2 text-xs ${
+                  className={`max-w-[85%] rounded-xl border-2 border-[var(--border-ink)] px-3 py-2 text-xs font-bold shadow-[2px_2px_0px_var(--shadow-ink)] ${
                     isOwn
-                      ? 'bg-blue-600 text-white'
-                      : 'border border-slate-800 bg-slate-950 text-slate-200'
+                      ? 'bg-[var(--accent)] text-white'
+                      : 'bg-[var(--surface-muted)] text-[var(--ink)]'
                   }`}
                 >
                   {msg.type === 'audio' && msg.audioData ? (
@@ -176,7 +174,7 @@ export default function ChatDrawer({
 
       {/* Mic Error */}
       {micError && (
-        <div className="mx-3 mb-2 rounded-lg border border-red-500/30 bg-red-500/10 px-2.5 py-1.5 text-[11px] text-red-300">
+        <div className="mx-3 mb-2 rounded-lg border-2 border-[#ff6b6b] bg-[#ff6b6b]/15 px-2.5 py-1.5 text-[11px] font-bold text-[#e03131]">
           {micError}
         </div>
       )}
@@ -184,13 +182,13 @@ export default function ChatDrawer({
       {/* Input & Voice Recorder */}
       <form
         onSubmit={handleSubmit}
-        className="flex items-center gap-2 border-t border-slate-800 bg-slate-950/60 p-3"
+        className="flex items-center gap-2 border-t-2 border-[var(--border-ink)] p-3"
       >
         {isRecording ? (
-          <div className="flex flex-1 items-center justify-between rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-2">
+          <div className="flex flex-1 items-center justify-between rounded-xl border-2 border-[#ff6b6b] bg-[#ff6b6b]/15 px-3 py-2">
             <div className="flex items-center gap-2">
-              <span className="h-2 w-2 animate-pulse rounded-full bg-red-500" />
-              <span className="font-mono text-xs text-red-300">
+              <span className="h-2 w-2 animate-pulse rounded-full bg-[#ff6b6b]" />
+              <span className="font-mono text-xs font-bold text-[#e03131]">
                 Recording {formatDuration(recordSeconds)}
               </span>
             </div>
@@ -198,7 +196,7 @@ export default function ChatDrawer({
               type="button"
               onClick={stopRecording}
               title="Stop & Send Voice Note"
-              className="flex items-center gap-1 rounded-md bg-red-600 px-2 py-1 text-[11px] font-semibold text-white transition hover:bg-red-500"
+              className="sketch-btn flex items-center gap-1 bg-[#ff6b6b] px-2.5 py-1 text-[11px] font-bold text-white"
             >
               <Square className="h-3 w-3 fill-current" />
               <span>Send</span>
@@ -210,7 +208,7 @@ export default function ChatDrawer({
               type="button"
               onClick={startRecording}
               title="Record Voice Note"
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-slate-800 bg-slate-900 text-slate-400 transition hover:border-slate-700 hover:text-white"
+              className="sketch-btn flex h-9 w-9 shrink-0 items-center justify-center bg-[var(--surface)] text-[var(--ink-muted)] hover:text-[var(--ink)]"
             >
               <Mic className="h-4 w-4" />
             </button>
@@ -220,14 +218,14 @@ export default function ChatDrawer({
               value={text}
               onChange={(e) => setText(e.target.value)}
               placeholder="Type a message..."
-              className="min-w-0 flex-1 rounded-lg border border-slate-800 bg-slate-900 px-3 py-2 text-xs text-white placeholder-slate-500 outline-none focus:border-blue-500"
+              className="sketch-input min-w-0 flex-1 px-3 py-2 text-xs font-bold"
             />
 
             <button
               type="submit"
               disabled={!text.trim()}
               title="Send Message"
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-blue-600 text-white transition hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-40"
+              className="sketch-btn flex h-9 w-9 shrink-0 items-center justify-center bg-[var(--accent)] text-white hover:bg-[var(--accent-hover)] disabled:cursor-not-allowed disabled:opacity-40"
             >
               <Send className="h-4 w-4" />
             </button>

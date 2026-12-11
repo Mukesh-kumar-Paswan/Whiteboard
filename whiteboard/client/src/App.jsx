@@ -1,5 +1,6 @@
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { useAuth } from './context/AuthContext';
+import { CrayonTextureFilter } from './components/common/AnimatedAnimals';
 import Login from './pages/Login';
 import Dashboard from './pages/Dashboard';
 import WhiteboardRoom from './pages/WhiteboardRoom';
@@ -10,10 +11,10 @@ const ProtectedRoute = ({ children }) => {
 
   if (loading) {
     return (
-      <div className="flex h-screen w-screen items-center justify-center bg-slate-950 text-slate-300">
-        <div className="flex items-center gap-3">
-          <div className="h-5 w-5 animate-spin rounded-full border-2 border-blue-500 border-t-transparent" />
-          <span className="text-sm font-medium">Loading ArchBoard...</span>
+      <div className="sketch-paper flex h-screen w-screen items-center justify-center">
+        <div className="sketch-island flex items-center gap-3 px-5 py-3">
+          <div className="h-5 w-5 animate-spin rounded-full border-2 border-[var(--accent)] border-t-transparent" />
+          <span className="font-hand text-base font-medium">Loading ArchBoard...</span>
         </div>
       </div>
     );
@@ -31,7 +32,9 @@ export default function App() {
   const { isAuthenticated, loading } = useAuth();
 
   return (
-    <Routes>
+    <>
+      <CrayonTextureFilter />
+      <Routes>
       <Route path="/login" element={<Login />} />
       <Route
         path="/dashboard"
@@ -53,8 +56,8 @@ export default function App() {
         path="/"
         element={
           loading ? (
-            <div className="flex h-screen w-screen items-center justify-center bg-slate-950 text-slate-300">
-              <div className="h-5 w-5 animate-spin rounded-full border-2 border-blue-500 border-t-transparent" />
+            <div className="sketch-paper flex h-screen w-screen items-center justify-center">
+              <div className="h-6 w-6 animate-spin rounded-full border-2 border-[var(--accent)] border-t-transparent" />
             </div>
           ) : (
             <Navigate to={isAuthenticated ? '/dashboard' : '/login'} replace />
@@ -63,5 +66,6 @@ export default function App() {
       />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
+    </>
   );
 }

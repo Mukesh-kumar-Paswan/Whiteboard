@@ -1,5 +1,7 @@
 import { useState } from 'react';
 import { X, Copy, Check, Link2, Lock, Shield, Users } from 'lucide-react';
+import { useToast } from '../../context/ToastContext';
+import { SketchTooltip, InfoBadge } from '../common/SketchTooltip';
 
 export default function ShareModal({
   isOpen,
@@ -13,6 +15,7 @@ export default function ShareModal({
   canManageSettings = false,
   onSaveSettings,
 }) {
+  const { addToast } = useToast();
   const [copiedField, setCopiedField] = useState('');
   const [permissionDraft, setPermissionDraft] = useState(defaultPermission || 'editor');
   const [passwordDraft, setPasswordDraft] = useState(currentPassword || '');
@@ -29,9 +32,16 @@ export default function ShareModal({
     try {
       await navigator.clipboard.writeText(text);
       setCopiedField(field);
+      const label =
+        field === 'roomId'
+          ? `Room code ${roomId} copied!`
+          : field === 'editor'
+          ? 'Editor invite link copied!'
+          : 'Viewer invite link copied!';
+      addToast(label, 'success');
       setTimeout(() => setCopiedField(''), 1800);
     } catch {
-      alert('Copy failed. Please copy manually.');
+      addToast('Copy failed. Please copy manually.', 'error');
     }
   };
 
@@ -55,18 +65,18 @@ export default function ShareModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 px-4 backdrop-blur-xs">
-      <div className="w-full max-w-lg rounded-2xl border border-slate-800 bg-slate-900 shadow-2xl">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/35 px-4 backdrop-blur-[1px]">
+      <div className="sketch-card w-full max-w-lg">
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-slate-800 px-5 py-4">
+        <div className="flex items-center justify-between border-b-2 border-[var(--border-ink)] px-5 py-4">
           <div>
-            <h2 className="text-base font-semibold text-white">Share Room</h2>
-            <p className="text-xs text-slate-400">{boardName}</p>
+            <h2 className="text-xl font-bold">Share Room</h2>
+            <p className="text-xs font-bold text-[var(--ink-muted)]">{boardName}</p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-800 hover:text-white"
+            className="sketch-btn bg-[var(--surface)] p-1.5 text-[var(--ink-muted)] hover:text-[var(--ink)]"
           >
             <X className="h-4 w-4" />
           </button>
@@ -75,37 +85,39 @@ export default function ShareModal({
         <div className="space-y-5 p-5">
           {/* Room ID */}
           <div>
-            <label className="mb-1.5 block text-xs font-medium text-slate-300">
+            <label className="mb-1.5 block text-xs font-bold text-[var(--ink-muted)]">
               Room ID
             </label>
             <div className="flex items-center gap-2">
-              <div className="flex-1 rounded-lg border border-slate-800 bg-slate-950 px-3 py-2 font-mono text-sm tracking-widest text-blue-300">
+              <div className="flex-1 rounded-xl border-2 border-[var(--border-ink)] bg-[var(--surface-muted)] px-3 py-2 font-mono text-sm font-bold tracking-widest text-[var(--accent)]">
                 {roomId}
               </div>
-              <button
-                type="button"
-                onClick={() => copyText(roomId, 'roomId')}
-                className="flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-xs font-medium text-slate-200 transition hover:bg-slate-700"
-              >
-                {copiedField === 'roomId' ? (
-                  <>
-                    <Check className="h-3.5 w-3.5 text-emerald-400" />
-                    <span>Copied</span>
-                  </>
-                ) : (
-                  <>
-                    <Copy className="h-3.5 w-3.5" />
-                    <span>Copy ID</span>
-                  </>
-                )}
-              </button>
+              <SketchTooltip content="Copy Room Code" side="top">
+                <button
+                  type="button"
+                  onClick={() => copyText(roomId, 'roomId')}
+                  className="sketch-btn flex items-center gap-1.5 bg-[var(--surface)] px-3 py-2 text-xs font-bold hover:bg-[var(--hover-bg)]"
+                >
+                  {copiedField === 'roomId' ? (
+                    <>
+                      <Check className="h-3.5 w-3.5 text-emerald-500" />
+                      <span>Copied</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="h-3.5 w-3.5" />
+                      <span>Copy ID</span>
+                    </>
+                  )}
+                </button>
+              </SketchTooltip>
             </div>
           </div>
 
           {/* Direct Invite Links */}
           <div className="space-y-2.5">
-            <label className="flex items-center gap-1.5 text-xs font-medium text-slate-300">
-              <Link2 className="h-3.5 w-3.5 text-slate-400" />
+            <label className="flex items-center gap-1.5 text-xs font-bold text-[var(--ink-muted)]">
+              <Link2 className="h-3.5 w-3.5" />
               <span>Direct Invite Links</span>
             </label>
 
@@ -113,11 +125,11 @@ export default function ShareModal({
               <button
                 type="button"
                 onClick={() => copyText(editorLink, 'editor')}
-                className="flex items-center justify-center gap-2 rounded-lg border border-blue-500/30 bg-blue-600/15 px-3 py-2.5 text-xs font-semibold text-blue-300 transition hover:bg-blue-600/25"
+                className="sketch-btn flex items-center justify-center gap-2 bg-[var(--accent-soft)] px-3 py-2.5 text-xs font-bold text-[var(--accent-soft-ink)]"
               >
                 {copiedField === 'editor' ? (
                   <>
-                    <Check className="h-3.5 w-3.5 text-emerald-400" />
+                    <Check className="h-3.5 w-3.5 text-emerald-500" />
                     <span>Copied Editor Link</span>
                   </>
                 ) : (
@@ -131,11 +143,11 @@ export default function ShareModal({
               <button
                 type="button"
                 onClick={() => copyText(viewerLink, 'viewer')}
-                className="flex items-center justify-center gap-2 rounded-lg border border-slate-700 bg-slate-800/80 px-3 py-2.5 text-xs font-semibold text-slate-200 transition hover:bg-slate-800"
+                className="sketch-btn flex items-center justify-center gap-2 bg-[var(--surface)] px-3 py-2.5 text-xs font-bold hover:bg-[var(--hover-bg)]"
               >
                 {copiedField === 'viewer' ? (
                   <>
-                    <Check className="h-3.5 w-3.5 text-emerald-400" />
+                    <Check className="h-3.5 w-3.5 text-emerald-500" />
                     <span>Copied Viewer Link</span>
                   </>
                 ) : (
@@ -152,15 +164,15 @@ export default function ShareModal({
           {canManageSettings && (
             <form
               onSubmit={handleSave}
-              className="space-y-3 rounded-xl border border-slate-800 bg-slate-950/60 p-4"
+              className="space-y-3 rounded-xl border-2 border-[var(--border-ink)] bg-[var(--surface-muted)] p-4"
             >
               <div className="flex items-center justify-between">
-                <span className="flex items-center gap-1.5 text-xs font-semibold text-slate-200">
-                  <Shield className="h-3.5 w-3.5 text-blue-400" />
+                <span className="flex items-center gap-1.5 text-sm font-bold">
+                  <Shield className="h-3.5 w-3.5 text-[var(--accent)]" />
                   Room Security
                 </span>
                 {hasPassword && (
-                  <span className="flex items-center gap-1 rounded bg-amber-500/15 px-2 py-0.5 text-[10px] font-medium text-amber-300">
+                  <span className="flex items-center gap-1 rounded-md border border-[var(--border-ink)] bg-[#ffb703]/25 px-2 py-0.5 text-[10px] font-bold">
                     <Lock className="h-3 w-3" />
                     Protected
                   </span>
@@ -169,13 +181,17 @@ export default function ShareModal({
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="mb-1 block text-[11px] text-slate-400">
-                    Default Role
+                  <label className="mb-1 flex items-center gap-1.5 text-[11px] font-bold text-[var(--ink-muted)]">
+                    <span>Default Role</span>
+                    <InfoBadge
+                      title="Default Role"
+                      description="Controls whether people joining this room can edit (Editor) or only view (Viewer)."
+                    />
                   </label>
                   <select
                     value={permissionDraft}
                     onChange={(e) => setPermissionDraft(e.target.value)}
-                    className="w-full rounded-lg border border-slate-800 bg-slate-900 px-2.5 py-2 text-xs text-white outline-none focus:border-blue-500"
+                    className="sketch-input w-full px-2.5 py-2 text-xs font-bold"
                   >
                     <option value="editor">Editor (Can Draw)</option>
                     <option value="viewer">Viewer (Read Only)</option>
@@ -183,25 +199,29 @@ export default function ShareModal({
                 </div>
 
                 <div>
-                  <label className="mb-1 block text-[11px] text-slate-400">
-                    Room Password
+                  <label className="mb-1 flex items-center gap-1.5 text-[11px] font-bold text-[var(--ink-muted)]">
+                    <span>Room Password</span>
+                    <InfoBadge
+                      title="Room Password / Lock"
+                      description="Set a passcode to require authentication before anyone can open this board."
+                    />
                   </label>
                   <input
                     type="text"
                     value={passwordDraft}
                     onChange={(e) => setPasswordDraft(e.target.value)}
                     placeholder="Empty = no password"
-                    className="w-full rounded-lg border border-slate-800 bg-slate-900 px-2.5 py-2 text-xs text-white placeholder-slate-500 outline-none focus:border-blue-500"
+                    className="sketch-input w-full px-2.5 py-2 text-xs font-bold"
                   />
                 </div>
               </div>
 
               <div className="flex items-center justify-between pt-1">
-                <span className="text-[11px] text-emerald-400">{statusMsg}</span>
+                <span className="text-[11px] font-bold text-emerald-500">{statusMsg}</span>
                 <button
                   type="submit"
                   disabled={saving}
-                  className="rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-blue-500 disabled:opacity-60"
+                  className="sketch-btn bg-[var(--accent)] px-3.5 py-1.5 text-xs font-bold text-white hover:bg-[var(--accent-hover)] disabled:opacity-60"
                 >
                   {saving ? 'Saving...' : 'Update Settings'}
                 </button>
@@ -211,27 +231,27 @@ export default function ShareModal({
 
           {/* Active Collaborators */}
           <div>
-            <div className="mb-2 flex items-center gap-1.5 text-xs font-medium text-slate-300">
-              <Users className="h-3.5 w-3.5 text-slate-400" />
+            <div className="mb-2 flex items-center gap-1.5 text-xs font-bold text-[var(--ink-muted)]">
+              <Users className="h-3.5 w-3.5" />
               <span>Active in Room ({roomUsers.length})</span>
             </div>
-            <div className="max-h-32 space-y-1.5 overflow-y-auto rounded-xl border border-slate-800 bg-slate-950/60 p-2.5">
+            <div className="max-h-32 space-y-1.5 overflow-y-auto rounded-xl border-2 border-[var(--border-ink)] bg-[var(--surface-muted)] p-2.5">
               {roomUsers.length === 0 ? (
-                <p className="text-xs text-slate-500">No active collaborators</p>
+                <p className="text-xs font-bold text-[var(--ink-muted)]">No active collaborators</p>
               ) : (
                 roomUsers.map((u) => (
                   <div
                     key={u.socketId}
-                    className="flex items-center justify-between rounded-lg px-2 py-1 text-xs"
+                    className="flex items-center justify-between rounded-lg px-2 py-1 text-xs font-bold"
                   >
                     <div className="flex items-center gap-2">
                       <span
-                        style={{ backgroundColor: u.color || '#3B82F6' }}
-                        className="h-2.5 w-2.5 rounded-full"
+                        style={{ backgroundColor: u.color || '#6965db' }}
+                        className="h-2.5 w-2.5 rounded-full border border-[var(--border-ink)]"
                       />
-                      <span className="font-medium text-slate-200">{u.userName}</span>
+                      <span>{u.userName}</span>
                     </div>
-                    <span className="rounded bg-slate-800 px-2 py-0.5 text-[10px] capitalize text-slate-400">
+                    <span className="rounded border border-[var(--border-ink)] bg-[var(--surface)] px-2 py-0.5 text-[10px] capitalize">
                       {u.permission}
                     </span>
                   </div>
