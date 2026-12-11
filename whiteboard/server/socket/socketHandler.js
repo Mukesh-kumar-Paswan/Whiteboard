@@ -112,6 +112,19 @@ const initSocketHandler = (io) => {
       });
     });
 
+    socket.on('laser-pointer', ({ roomId, points, pageId, color }) => {
+      const normalizedRoomId = roomId ? roomId.trim().toUpperCase() : socket.data.roomId;
+      const userInfo = socket.data.userInfo;
+      if (!normalizedRoomId || !userInfo || !Array.isArray(points)) return;
+
+      socket.to(normalizedRoomId).emit('laser-pointer-sync', {
+        socketId: socket.id,
+        points,
+        pageId,
+        color,
+      });
+    });
+
     socket.on('canvas-update', ({ roomId, pages }) => {
       const normalizedRoomId = roomId ? roomId.trim().toUpperCase() : socket.data.roomId;
       const userInfo = socket.data.userInfo;

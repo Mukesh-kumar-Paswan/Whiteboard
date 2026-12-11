@@ -7,7 +7,6 @@ import {
   History,
   Download,
   Share2,
-  MessageSquare,
   Save,
   Eye,
   Pencil,
@@ -29,6 +28,11 @@ import {
   Database,
   Zap,
   Inbox,
+  Diamond,
+  Minus,
+  Eraser,
+  ImagePlus,
+  Sparkles,
 } from 'lucide-react';
 import { SketchTooltip, InfoBadge } from '../common/SketchTooltip';
 
@@ -37,9 +41,13 @@ const DRAWING_TOOLS = [
   { id: 'pan', label: 'Hand / Pan', shortcut: 'H / 2', keyHint: '2', icon: Hand },
   { id: 'pencil', label: 'Freehand Pencil', shortcut: 'P / 3', keyHint: '3', icon: PencilIcon },
   { id: 'rect', label: 'Rectangle', shortcut: 'R / 4', keyHint: '4', icon: SquareIcon },
-  { id: 'circle', label: 'Circle', shortcut: 'C / 5', keyHint: '5', icon: Circle },
-  { id: 'arrow', label: 'Smart Arrow', shortcut: 'A / 6', keyHint: '6', icon: ArrowRight },
-  { id: 'text', label: 'Text Label', shortcut: 'T / 7', keyHint: '7', icon: Type },
+  { id: 'diamond', label: 'Diamond', shortcut: 'D / 5', keyHint: 'D', icon: Diamond },
+  { id: 'circle', label: 'Circle', shortcut: 'C / 6', keyHint: '6', icon: Circle },
+  { id: 'arrow', label: 'Smart Arrow', shortcut: 'A / 7', keyHint: '7', icon: ArrowRight },
+  { id: 'line', label: 'Straight Line', shortcut: 'L / 8', keyHint: 'L', icon: Minus },
+  { id: 'text', label: 'Text Label', shortcut: 'T / 9', keyHint: '9', icon: Type },
+  { id: 'eraser', label: 'Eraser', shortcut: 'E / 0', keyHint: 'E', icon: Eraser },
+  { id: 'laser', label: 'Laser Pointer', shortcut: 'K', keyHint: 'K', icon: Sparkles },
 ];
 
 const TECH_BLOCKS = [
@@ -73,14 +81,16 @@ export default function TopBar({
   roomId,
   activeTool,
   setActiveTool,
+  onTriggerImageUpload,
   onAddTechNode,
   isFlowPlaying,
   onToggleFlow,
   onOpenSnapshots,
   onExportPng,
   onOpenShare,
-  onToggleChat,
-  unreadCount = 0,
+  isMenuOpen = false,
+  setIsMenuOpen,
+  onToggleMenu,
   onManualSave,
   saveStatus = 'saved',
   onClearPage,
@@ -94,7 +104,6 @@ export default function TopBar({
 }) {
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState(boardName || '');
-  const [menuOpen, setMenuOpen] = useState(false);
   const [nodesOpen, setNodesOpen] = useState(false);
 
   const menuRef = useRef(null);
@@ -107,7 +116,7 @@ export default function TopBar({
   useEffect(() => {
     const handleClickOutside = (e) => {
       if (menuRef.current && !menuRef.current.contains(e.target)) {
-        setMenuOpen(false);
+        setIsMenuOpen?.(false);
       }
       if (nodesRef.current && !nodesRef.current.contains(e.target)) {
         setNodesOpen(false);
@@ -115,7 +124,7 @@ export default function TopBar({
     };
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, []);
+  }, [setIsMenuOpen]);
 
   const commitTitle = () => {
     setEditingTitle(false);
@@ -135,13 +144,13 @@ export default function TopBar({
       {/* Top-Left Menu Island */}
       <div
         ref={menuRef}
-        className="pointer-events-auto fixed top-3 left-3 z-30 flex items-center gap-2"
+        className="pointer-events-auto fixed top-3 left-3 z-40 flex items-center gap-2"
       >
         <div className="sketch-island flex items-center gap-1.5 p-1">
           <SketchTooltip content="Menu & Canvas Settings" side="bottom">
             <button
               type="button"
-              onClick={() => setMenuOpen((o) => !o)}
+              onClick={() => onToggleMenu?.()}
               aria-label="Menu"
               className="flex h-8 w-8 items-center justify-center rounded-lg transition hover:bg-[var(--hover-bg)]"
             >
@@ -205,12 +214,36 @@ export default function TopBar({
         </div>
 
         {/* Hamburger Dropdown */}
-        {menuOpen && (
-          <div className="sketch-card absolute top-12 left-0 w-60 p-1.5 text-sm font-bold">
+        {isMenuOpen && (
+          <div className="sketch-card absolute top-12 left-0 w-64 p-2 text-sm font-bold">
+            {/* Prominent Share / Invite Collaborators Button */}
+            <div className="mb-2 flex items-center gap-1.5">
+              <SketchTooltip content="Invite teammates & manage room security" side="right" className="block flex-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsMenuOpen?.(false);
+                    onOpenShare();
+                  }}
+                  className="sketch-btn flex w-full items-center justify-center gap-2 bg-[var(--accent)] px-3 py-2 text-xs font-bold text-white hover:bg-[var(--accent-hover)]"
+                >
+                  <Share2 className="h-3.5 w-3.5" />
+                  <span>Share / Invite Collaborators</span>
+                </button>
+              </SketchTooltip>
+              <InfoBadge
+                title="Live Collaboration Share"
+                description="Copy Editor or Viewer invite links, set a room password, and see active collaborators."
+                side="right"
+              />
+            </div>
+
+            <div className="my-1.5 h-[2px] bg-[var(--border-ink)] opacity-15" />
+
             <button
               type="button"
               onClick={() => {
-                setMenuOpen(false);
+                setIsMenuOpen?.(false);
                 onBackToDashboard();
               }}
               className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition hover:bg-[var(--hover-bg)]"
@@ -223,7 +256,7 @@ export default function TopBar({
               <button
                 type="button"
                 onClick={() => {
-                  setMenuOpen(false);
+                  setIsMenuOpen?.(false);
                   onManualSave();
                 }}
                 className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left transition hover:bg-[var(--hover-bg)]"
@@ -241,7 +274,7 @@ export default function TopBar({
             <button
               type="button"
               onClick={() => {
-                setMenuOpen(false);
+                setIsMenuOpen?.(false);
                 onExportPng();
               }}
               className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition hover:bg-[var(--hover-bg)]"
@@ -254,7 +287,7 @@ export default function TopBar({
               <button
                 type="button"
                 onClick={() => {
-                  setMenuOpen(false);
+                  setIsMenuOpen?.(false);
                   onOpenSnapshots();
                 }}
                 className="flex flex-1 items-center gap-2.5 text-left"
@@ -273,7 +306,7 @@ export default function TopBar({
               <button
                 type="button"
                 onClick={() => {
-                  setMenuOpen(false);
+                  setIsMenuOpen?.(false);
                   onToggleFlow();
                 }}
                 className="flex flex-1 items-center gap-2.5 text-left"
@@ -296,7 +329,7 @@ export default function TopBar({
               <button
                 type="button"
                 onClick={() => {
-                  setMenuOpen(false);
+                  setIsMenuOpen?.(false);
                   onClearPage();
                 }}
                 className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-red-500 transition hover:bg-red-500/10"
@@ -360,8 +393,8 @@ export default function TopBar({
         <div className="sketch-island flex items-center gap-1 p-1">
           {DRAWING_TOOLS.map((tool) => {
             const Icon = tool.icon;
-            const isDisabled = isReadOnly && tool.id !== 'pan';
-            const isActive = (isReadOnly ? 'pan' : activeTool) === tool.id;
+            const isDisabled = isReadOnly && tool.id !== 'pan' && tool.id !== 'laser';
+            const isActive = (isReadOnly && activeTool !== 'laser' ? 'pan' : activeTool) === tool.id;
 
             return (
               <SketchTooltip
@@ -389,6 +422,21 @@ export default function TopBar({
               </SketchTooltip>
             );
           })}
+
+          <SketchTooltip content="Insert Image (PNG/JPG/SVG)" shortcut="I" side="bottom">
+            <button
+              type="button"
+              disabled={isReadOnly}
+              onClick={onTriggerImageUpload}
+              aria-label="Insert Image"
+              className="relative flex h-9 w-9 items-center justify-center rounded-lg transition hover:bg-[var(--hover-bg)] disabled:cursor-not-allowed disabled:opacity-35"
+            >
+              <ImagePlus className="h-4 w-4" />
+              <span className="absolute right-1 bottom-0.5 text-[9px] font-bold opacity-60">
+                I
+              </span>
+            </button>
+          </SketchTooltip>
 
           <div className="mx-0.5 h-5 w-[2px] bg-[var(--border-ink)] opacity-20" />
 
@@ -509,38 +557,6 @@ export default function TopBar({
             />
           </div>
 
-          <SketchTooltip content="Room Chat & Voice Notes" side="bottom">
-            <button
-              type="button"
-              onClick={onToggleChat}
-              aria-label="Room Chat & Voice Notes"
-              className="relative flex h-8 w-8 items-center justify-center rounded-lg transition hover:bg-[var(--hover-bg)]"
-            >
-              <MessageSquare className="h-4 w-4" />
-              {unreadCount > 0 && (
-                <span className="absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full border border-[var(--border-ink)] bg-[#ff6b6b] px-1 text-[10px] font-bold text-white">
-                  {unreadCount > 9 ? '9+' : unreadCount}
-                </span>
-              )}
-            </button>
-          </SketchTooltip>
-
-          <SketchTooltip content="Share Board & Live Collaboration" side="bottom">
-            <button
-              type="button"
-              onClick={onOpenShare}
-              style={{ borderRadius: '18px 12px 16px 14px / 14px 16px 12px 18px' }}
-              className="flex items-center gap-1.5 border-2 border-[var(--border-ink)] bg-[var(--accent)] px-3.5 py-1.5 text-xs font-bold text-white shadow-[2px_2px_0px_var(--shadow-ink)] transition hover:translate-x-[1px] hover:translate-y-[1px] hover:bg-[var(--accent-hover)] hover:shadow-[1px_1px_0px_var(--shadow-ink)]"
-            >
-              <Share2 className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Share</span>
-            </button>
-          </SketchTooltip>
-          <InfoBadge
-            title="Live Collaboration Share"
-            description="Copy Editor or Viewer invite links, set a room password, and see active collaborators."
-            side="bottom"
-          />
         </div>
       </div>
     </>

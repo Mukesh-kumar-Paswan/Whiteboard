@@ -1,11 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
-import { X, Send, Mic, Square, MessageSquare } from 'lucide-react';
+import { ChevronLeft, Send, Mic, Square, MessageSquare } from 'lucide-react';
+import { SketchTooltip } from '../common/SketchTooltip';
 
 export default function ChatDrawer({
   isOpen,
+  onToggle,
   onClose,
   messages = [],
   currentUserId,
+  unreadCount = 0,
   onSendMessage,
 }) {
   const [text, setText] = useState('');
@@ -32,8 +35,6 @@ export default function ChatDrawer({
       }
     };
   }, []);
-
-  if (!isOpen) return null;
 
   const handleSubmit = (e) => {
     e.preventDefault();
@@ -110,20 +111,44 @@ export default function ChatDrawer({
   };
 
   return (
-    <aside className="sketch-card fixed top-16 right-3 bottom-16 z-30 flex w-80 max-w-[calc(100vw-24px)] flex-col">
-      {/* Header */}
+    <aside
+      className={`fixed top-16 bottom-16 left-0 flex w-80 max-w-[calc(100vw-52px)] flex-col border-[3px] border-l-0 border-[var(--border-ink)] bg-[var(--surface)] text-[var(--ink)] shadow-[5px_5px_0px_var(--shadow-ink)] transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+        isOpen ? 'z-30 translate-x-0' : 'z-20 -translate-x-full'
+      }`}
+      style={{
+        borderRadius: '0px 28px 26px 0px / 0px 24px 28px 0px',
+      }}
+    >
+      {/* Attached Clash of Clans-style Middle-Right Pull-Tab */}
+      <div className="absolute top-1/2 left-full -translate-y-1/2">
+        <SketchTooltip content={isOpen ? 'Close Team Chat' : 'Open Team Chat'} side="right">
+          <button
+            type="button"
+            onClick={() => (onToggle ? onToggle() : onClose?.())}
+            aria-label={isOpen ? 'Close Team Chat' : 'Open Team Chat'}
+            className="relative flex h-16 w-12 items-center justify-center rounded-l-none rounded-r-2xl border-[3px] border-l-0 border-[var(--border-ink)] bg-[var(--surface)] text-[var(--ink)] shadow-[3px_3px_0px_var(--shadow-ink)] transition hover:bg-[var(--accent-soft)] hover:text-[var(--accent-soft-ink)]"
+          >
+            {isOpen ? (
+              <ChevronLeft className="h-5 w-5 stroke-[2.5]" />
+            ) : (
+              <MessageSquare className="h-5 w-5 text-[var(--accent)]" />
+            )}
+
+            {!isOpen && unreadCount > 0 && (
+              <span className="absolute -top-2 -right-1.5 flex h-5 min-w-5 items-center justify-center rounded-full border-2 border-[var(--border-ink)] bg-[#ff6b6b] px-1 text-[10px] font-bold text-white shadow-[1px_1px_0px_var(--shadow-ink)]">
+                {unreadCount > 9 ? '9+' : unreadCount}
+              </span>
+            )}
+          </button>
+        </SketchTooltip>
+      </div>
+
+      {/* Clean Header */}
       <div className="flex items-center justify-between border-b-2 border-[var(--border-ink)] px-4 py-3">
         <div className="flex items-center gap-2">
           <MessageSquare className="h-4 w-4 text-[var(--accent)]" />
-          <h2 className="text-base font-bold">Room Chat</h2>
+          <h2 className="text-base font-bold">Team Chat</h2>
         </div>
-        <button
-          type="button"
-          onClick={onClose}
-          className="sketch-btn bg-[var(--surface)] p-1 text-[var(--ink-muted)] hover:text-[var(--ink)]"
-        >
-          <X className="h-4 w-4" />
-        </button>
       </div>
 
       {/* Messages */}

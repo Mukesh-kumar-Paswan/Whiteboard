@@ -8,11 +8,174 @@ import {
   Arrow,
   Text,
   Transformer,
+  Image as KonvaImage,
 } from 'react-konva';
 import TechNode from './TechNode';
 import LiveCursors from './LiveCursors';
 
-const CONNECTABLE_TYPES = new Set(['rect', 'circle', 'tech']);
+const CONNECTABLE_TYPES = new Set(['rect', 'circle', 'diamond', 'tech']);
+
+const getDashArray = (strokeStyle, strokeWidth = 2) => {
+  if (strokeStyle === 'dashed') return [10, 6];
+  if (strokeStyle === 'dotted') return [2, Math.max(4, strokeWidth * 2)];
+  return undefined;
+};
+
+const getCurvedPoints = (pts, el) => {
+  if (!pts || pts.length < 4) return pts;
+  const [x1, y1, x2, y2] = pts;
+  if (el?.controlPoint && typeof el.controlPoint.x === 'number' && typeof el.controlPoint.y === 'number') {
+    return [x1, y1, el.controlPoint.x, el.controlPoint.y, x2, y2];
+  }
+  const mx = (x1 + x2) / 2;
+  const my = (y1 + y2) / 2;
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const dist = Math.hypot(dx, dy);
+  if (dist < 1) return pts;
+  const offset = el?.bendOffset !== undefined ? el.bendOffset : Math.min(60, dist * 0.22);
+  const nx = -dy / dist;
+  const ny = dx / dist;
+  return [x1, y1, mx + nx * offset, my + ny * offset, x2, y2];
+};
+
+const getPointOnArrow = (pts, isCurved, t) => {
+  if (!pts || pts.length < 4) return { x: 0, y: 0 };
+  if (isCurved && pts.length >= 6) {
+    const [x0, y0, x1, y1, x2, y2] = pts;
+    const u = 1 - t;
+    return {
+      x: u * u * x0 + 2 * u * t * x1 + t * t * x2,
+      y: u * u * y0 + 2 * u * t * y1 + t * t * y2,
+    };
+  }
+  const [x1, y1, x2, y2] = pts;
+  return {
+    x: x1 + (x2 - x1) * t,
+    y: y1 + (y2 - y1) * t,
+  };
+};
+
+const getElementBoundingBox = (el, elementsMap) => {
+  if (el.type === 'circle') {
+    const r = el.radius || 45;
+    return { x: el.x - r, y: el.y - r, width: r * 2, height: r * 2 };
+  }
+  if (el.type === 'rect' || el.type === 'diamond' || el.type === 'image' || el.type === 'tech') {
+    const w = el.width || (el.type === 'tech' ? 180 : 140);
+    const h = el.height || (el.type === 'tech' ? 84 : 90);
+    return { x: el.x, y: el.y, width: w, height: h };
+  }
+  if (el.type === 'text') {
+    const w = el.width || 240;
+    const lines = Math.max(1, (el.text || '').split('\n').length);
+    const h = lines * (el.fontSize || 32) * 1.25;
+    return { x: el.x, y: el.y, width: w, height: h };
+  }
+  const pts = el.type === 'arrow' ? resolveArrowPoints(el, elementsMap) : el.points || [];
+  if (pts.length < 2) return null;
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (let i = 0; i < pts.length; i += 2) {
+    minX = Math.min(minX, pts[i]);
+    maxX = Math.max(maxX, pts[i]);
+    minY = Math.min(minY, pts[i + 1]);
+    maxY = Math.max(maxY, pts[i + 1]);
+  }
+  return { x: minX, y: minY, width: Math.max(4, maxX - minX), height: Math.max(4, maxY - minY) };
+};
+
+const boxesIntersect = (a, b) => {
+  if (!a || !b) return false;
+  return (
+    a.x <= b.x + b.width &&
+    a.x + a.width >= b.x &&
+    a.y <= b.y + b.height &&
+    a.y + a.height >= b.y
+  );
+};
+
+const distToSegment = (px, py, x1, y1, x2, y2) => {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq === 0) return Math.hypot(px - x1, py - y1);
+  let t = ((px - x1) * dx + (py - y1) * dy) / lenSq;
+  t = Math.max(0, Math.min(1, t));
+  return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+};
+
+const hitTestAnyElement = (elements, x, y, elementsMap) => {
+  for (let i = elements.length - 1; i >= 0; i -= 1) {
+    const el = elements[i];
+    if (el.type === 'circle') {
+      if (Math.hypot(x - el.x, y - el.y) <= (el.radius || 45) + 8) return el;
+    } else if (el.type === 'rect' || el.type === 'diamond' || el.type === 'image' || el.type === 'tech') {
+      const w = el.width || (el.type === 'tech' ? 180 : 140);
+      const h = el.height || (el.type === 'tech' ? 84 : 90);
+      if (x >= el.x - 8 && x <= el.x + w + 8 && y >= el.y - 8 && y <= el.y + h + 8) return el;
+    } else if (el.type === 'text') {
+      const w = el.width || 220;
+      const h = (el.fontSize || 18) * 1.6;
+      if (x >= el.x - 8 && x <= el.x + w + 8 && y >= el.y - 8 && y <= el.y + h + 8) return el;
+    } else if (el.type === 'pencil') {
+      const pts = el.points || [];
+      for (let j = 0; j < pts.length - 2; j += 2) {
+        if (distToSegment(x, y, pts[j], pts[j + 1], pts[j + 2], pts[j + 3]) <= 12) {
+          return el;
+        }
+      }
+    } else if (el.type === 'arrow' || el.type === 'line') {
+      const pts = el.type === 'arrow' ? resolveArrowPoints(el, elementsMap) : el.points || [];
+      if (pts.length >= 4 && distToSegment(x, y, pts[0], pts[1], pts[2], pts[3]) <= 12) {
+        return el;
+      }
+    }
+  }
+  return null;
+};
+
+function CanvasImage({ element, isSelected, isDraggable, onSelect, onDragMove, onDragEnd, onTransformEnd }) {
+  const [img, setImg] = useState(null);
+
+  useEffect(() => {
+    if (!element.src) return;
+    let mounted = true;
+    const image = new window.Image();
+    image.src = element.src;
+    image.onload = () => {
+      if (mounted) setImg(image);
+    };
+    return () => {
+      mounted = false;
+    };
+  }, [element.src]);
+
+  return (
+    <KonvaImage
+      id={element.id}
+      image={img}
+      x={element.x}
+      y={element.y}
+      width={element.width || 220}
+      height={element.height || 160}
+      scaleX={element.flipX ? -1 : 1}
+      offsetX={element.flipX ? element.width || 220 : 0}
+      cornerRadius={element.cornerRadius ?? 0}
+      opacity={element.opacity ?? 1}
+      stroke={isSelected ? '#7950F2' : undefined}
+      strokeWidth={isSelected ? 2.5 : 0}
+      draggable={isDraggable}
+      onClick={(e) => onSelect(e, element)}
+      onTap={(e) => onSelect(e, element)}
+      onDragMove={(e) => onDragMove(e, element)}
+      onDragEnd={(e) => onDragEnd(e, element)}
+      onTransformEnd={(e) => onTransformEnd(e, element)}
+    />
+  );
+}
 
 const getElementBox = (el) => {
   if (!el) return null;
@@ -127,9 +290,25 @@ export default function CanvasBoard({
   onElementsChange,
   activeTool,
   setActiveTool,
+  selectMode = 'single',
+  laserColor = '#FF4D4F',
   strokeColor,
   fillColor,
   strokeWidth,
+  strokeStyle = 'solid',
+  cornerRadius = 8,
+  opacity = 1,
+  textSize = 32,
+  textFont = "'Patrick Hand', cursive",
+  textAlign = 'left',
+  textBold = false,
+  textItalic = false,
+  textUnderline = false,
+  arrowCurve = 'straight',
+  arrowHeads = 'end',
+  bendOffset = 50,
+  selectedIds = [],
+  setSelectedIds,
   selectedId,
   setSelectedId,
   stageScale,
@@ -139,18 +318,31 @@ export default function CanvasBoard({
   isFlowPlaying,
   isReadOnly,
   cursors,
+  remoteLasers = {},
   activePageId,
   onCursorMove,
+  onLaserMove,
   theme = 'light',
   canvasBg = '#ffffff',
 }) {
   const containerRef = useRef(null);
   const trRef = useRef(null);
+  const textareaRef = useRef(null);
+  const editingTextMountTimeRef = useRef(0);
   const lastCursorEmitRef = useRef(0);
+  const lastLaserEmitRef = useRef(0);
+  const isErasingRef = useRef(false);
+  const isLaseringRef = useRef(false);
+  const marqueeStartRef = useRef(null);
+  const groupDragStartRef = useRef(null);
 
   const [dimensions, setDimensions] = useState({ width: 1000, height: 700 });
   const [draftElement, setDraftElement] = useState(null);
+  const [selectionBox, setSelectionBox] = useState(null);
+  const [laserTrail, setLaserTrail] = useState([]);
   const [editingElement, setEditingElement] = useState(null);
+  const [editingText, setEditingText] = useState(null);
+  const [textDraft, setTextDraft] = useState('');
   const [editText, setEditText] = useState('');
   const [editSubtitle, setEditSubtitle] = useState('');
   const [flowProgress, setFlowProgress] = useState(0);
@@ -180,33 +372,81 @@ export default function CanvasBoard({
     return () => observer.disconnect();
   }, []);
 
-  // Attach Konva Transformer to selected shape
+  // Attach Konva Transformer to selected shape(s)
   useEffect(() => {
     const tr = trRef.current;
     const stage = stageRef.current;
     if (!tr || !stage) return;
 
-    if (!selectedId || isReadOnly || activeTool !== 'select') {
+    if (selectedIds.length === 0 || isReadOnly || activeTool !== 'select' || editingText) {
       tr.nodes([]);
       tr.getLayer()?.batchDraw();
       return;
     }
 
-    const selectedEl = elementsMap.get(selectedId);
-    if (!selectedEl || selectedEl.type === 'arrow' || selectedEl.type === 'pencil') {
-      tr.nodes([]);
-      tr.getLayer()?.batchDraw();
-      return;
-    }
+    const nodes = selectedIds
+      .map((id) => {
+        const el = elementsMap.get(id);
+        if (!el || el.type === 'arrow' || el.type === 'line' || el.type === 'pencil') {
+          return null;
+        }
+        return stage.findOne(`#${id}`);
+      })
+      .filter(Boolean);
 
-    const node = stage.findOne(`#${selectedId}`);
-    if (node) {
-      tr.nodes([node]);
-      tr.getLayer()?.batchDraw();
-    } else {
-      tr.nodes([]);
-    }
-  }, [selectedId, elements, isReadOnly, activeTool, elementsMap, stageRef]);
+    tr.nodes(nodes);
+    tr.getLayer()?.batchDraw();
+  }, [selectedIds, elements, isReadOnly, activeTool, elementsMap, stageRef, editingText]);
+
+  // Reset transient pointer/drag states on Alt+Tab (window blur / visibilitychange)
+  useEffect(() => {
+    const resetTransientState = () => {
+      isLaseringRef.current = false;
+      isErasingRef.current = false;
+      marqueeStartRef.current = null;
+      groupDragStartRef.current = null;
+      setDraftElement(null);
+      setSelectionBox(null);
+    };
+
+    const handleVisibility = () => {
+      if (document.hidden) resetTransientState();
+    };
+
+    window.addEventListener('blur', resetTransientState);
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      window.removeEventListener('blur', resetTransientState);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, []);
+
+  // Auto-focus & auto-size inline textarea when mounted
+  useEffect(() => {
+    if (!editingText) return;
+    const timer = setTimeout(() => {
+      const el = textareaRef.current;
+      if (el) {
+        el.focus();
+        el.style.height = 'auto';
+        el.style.height = `${el.scrollHeight}px`;
+      }
+    }, 10);
+    return () => clearTimeout(timer);
+  }, [editingText]);
+
+  // Auto-fade local laser pointer trail after ~1.5s
+  useEffect(() => {
+    if (laserTrail.length === 0) return;
+    const timer = setInterval(() => {
+      const cutoff = Date.now() - 1500;
+      setLaserTrail((prev) => {
+        const next = prev.filter((pt) => pt.t > cutoff);
+        return next.length === prev.length ? prev : next;
+      });
+    }, 80);
+    return () => clearInterval(timer);
+  }, [laserTrail.length]);
 
   // Animate glowing data packets along arrows when Play Flow is enabled
   useEffect(() => {
@@ -273,33 +513,60 @@ export default function CanvasBoard({
     if (editingElement) {
       commitTextEdit();
     }
-
-    if (clickedOnEmpty) {
-      setSelectedId(null);
+    if (editingText) {
+      commitInlineText();
     }
 
-    if (isReadOnly || activeTool === 'pan' || activeTool === 'select') {
+    if (clickedOnEmpty && !e.evt?.shiftKey) {
+      setSelectedIds([]);
+    }
+
+    const isRightClick = e.evt?.button === 2;
+    if (isRightClick || activeTool === 'laser') {
+      const pos = getPointerWorldPos(stage);
+      isLaseringRef.current = true;
+      const initialTrail = [{ x: pos.x, y: pos.y, t: Date.now() }];
+      setLaserTrail(initialTrail);
+      onLaserMove?.(initialTrail);
+      return;
+    }
+
+    if (isReadOnly || activeTool === 'pan') {
+      return;
+    }
+
+    if (activeTool === 'select') {
+      if (clickedOnEmpty || selectMode === 'area') {
+        const pos = getPointerWorldPos(stage);
+        marqueeStartRef.current = pos;
+        setSelectionBox({ x: pos.x, y: pos.y, width: 0, height: 0 });
+      }
       return;
     }
 
     const pos = getPointerWorldPos(stage);
+
+    if (activeTool === 'eraser') {
+      isErasingRef.current = true;
+      const hit = hitTestAnyElement(elements, pos.x, pos.y, elementsMap);
+      if (hit) {
+        onElementsChange(elements.filter((el) => el.id !== hit.id), true);
+        if (selectedId === hit.id) setSelectedId(null);
+      }
+      return;
+    }
+
     const id = `el-${crypto.randomUUID ? crypto.randomUUID() : Date.now()}`;
 
     if (activeTool === 'text') {
-      const newTextEl = {
+      setDraftElement({
         id,
-        type: 'text',
+        type: 'text-box',
         x: pos.x,
         y: pos.y,
-        text: 'Double-click to edit',
-        fontSize: 18,
-        fill: strokeColor || '#F8FAFC',
-        width: 220,
-      };
-      onElementsChange([...elements, newTextEl], true);
-      setSelectedId(id);
-      setActiveTool('select');
-      openTextEditor(newTextEl);
+        width: 1,
+        height: 1,
+      });
       return;
     }
 
@@ -310,6 +577,8 @@ export default function CanvasBoard({
         points: [pos.x, pos.y],
         stroke: strokeColor,
         strokeWidth: Math.max(2, strokeWidth),
+        strokeStyle,
+        opacity,
       });
       return;
     }
@@ -325,6 +594,26 @@ export default function CanvasBoard({
         stroke: strokeColor,
         fill: fillColor,
         strokeWidth,
+        strokeStyle,
+        cornerRadius,
+        opacity,
+      });
+      return;
+    }
+
+    if (activeTool === 'diamond') {
+      setDraftElement({
+        id,
+        type: 'diamond',
+        x: pos.x,
+        y: pos.y,
+        width: 1,
+        height: 1,
+        stroke: strokeColor,
+        fill: fillColor,
+        strokeWidth,
+        strokeStyle,
+        opacity,
       });
       return;
     }
@@ -339,6 +628,24 @@ export default function CanvasBoard({
         stroke: strokeColor,
         fill: fillColor,
         strokeWidth,
+        strokeStyle,
+        opacity,
+      });
+      return;
+    }
+
+    if (activeTool === 'line') {
+      setDraftElement({
+        id,
+        type: 'line',
+        points: [pos.x, pos.y, pos.x, pos.y],
+        stroke: strokeColor,
+        strokeWidth: Math.max(2, strokeWidth),
+        strokeStyle,
+        arrowCurve,
+        bendOffset,
+        arrowHeads: 'none',
+        opacity,
       });
       return;
     }
@@ -357,6 +664,11 @@ export default function CanvasBoard({
         points: [startX, startY, pos.x, pos.y],
         stroke: strokeColor,
         strokeWidth: Math.max(2, strokeWidth),
+        strokeStyle,
+        arrowCurve,
+        bendOffset,
+        arrowHeads: arrowHeads === 'none' ? 'end' : arrowHeads,
+        opacity,
       });
     }
   };
@@ -371,6 +683,39 @@ export default function CanvasBoard({
       onCursorMove({ x: pos.x, y: pos.y });
     }
 
+    if (isLaseringRef.current) {
+      const pt = { x: pos.x, y: pos.y, t: now };
+      setLaserTrail((prev) => {
+        const next = [...prev, pt].slice(-45);
+        if (onLaserMove && now - lastLaserEmitRef.current > 40) {
+          lastLaserEmitRef.current = now;
+          onLaserMove(next);
+        }
+        return next;
+      });
+      return;
+    }
+
+    if (activeTool === 'eraser' && isErasingRef.current && !isReadOnly) {
+      const hit = hitTestAnyElement(elements, pos.x, pos.y, elementsMap);
+      if (hit) {
+        onElementsChange(elements.filter((el) => el.id !== hit.id), true);
+        if (selectedId === hit.id) setSelectedId(null);
+      }
+      return;
+    }
+
+    if (marqueeStartRef.current && activeTool === 'select') {
+      const start = marqueeStartRef.current;
+      setSelectionBox({
+        x: Math.min(start.x, pos.x),
+        y: Math.min(start.y, pos.y),
+        width: Math.abs(pos.x - start.x),
+        height: Math.abs(pos.y - start.y),
+      });
+      return;
+    }
+
     if (!draftElement || isReadOnly) return;
 
     if (draftElement.type === 'pencil') {
@@ -381,7 +726,7 @@ export default function CanvasBoard({
       return;
     }
 
-    if (draftElement.type === 'rect') {
+    if (draftElement.type === 'rect' || draftElement.type === 'diamond' || draftElement.type === 'text-box') {
       setDraftElement((prev) => ({
         ...prev,
         width: pos.x - prev.x,
@@ -398,7 +743,7 @@ export default function CanvasBoard({
       return;
     }
 
-    if (draftElement.type === 'arrow') {
+    if (draftElement.type === 'arrow' || draftElement.type === 'line') {
       setDraftElement((prev) => ({
         ...prev,
         points: [prev.points[0], prev.points[1], pos.x, pos.y],
@@ -407,30 +752,85 @@ export default function CanvasBoard({
   };
 
   const handleStageMouseUp = (e) => {
+    if (isLaseringRef.current) {
+      isLaseringRef.current = false;
+      return;
+    }
+    if (isErasingRef.current) {
+      isErasingRef.current = false;
+      return;
+    }
+    if (marqueeStartRef.current) {
+      const box = selectionBox;
+      marqueeStartRef.current = null;
+      setSelectionBox(null);
+      if (box && (box.width > 5 || box.height > 5)) {
+        const matchedIds = elements
+          .filter((el) => boxesIntersect(getElementBoundingBox(el, elementsMap), box))
+          .map((el) => el.id);
+        setSelectedIds(matchedIds);
+      }
+      return;
+    }
     if (!draftElement || isReadOnly) return;
 
     const stage = e.target.getStage();
     const pos = getPointerWorldPos(stage);
     let finalEl = { ...draftElement };
 
-    if (finalEl.type === 'rect') {
+    if (finalEl.type === 'text-box') {
+      const normalizedX = finalEl.width < 0 ? finalEl.x + finalEl.width : finalEl.x;
+      const absW = Math.abs(finalEl.width);
+      const boxWidth = absW < 20 ? 240 : Math.max(80, Math.round(absW));
+
+      editingTextMountTimeRef.current = Date.now();
+      setDraftElement(null);
+      setEditingText({
+        id: finalEl.id,
+        type: 'text',
+        x: normalizedX,
+        y: finalEl.y,
+        text: '',
+        fontSize: textSize,
+        fontFamily: textFont,
+        align: textAlign,
+        fontWeight: textBold ? 'bold' : 'normal',
+        fontStyle: textItalic ? 'italic' : 'normal',
+        textDecoration: textUnderline ? 'underline' : '',
+        fill: strokeColor || (theme === 'dark' ? '#F1EFEA' : '#1E1B2E'),
+        opacity,
+        width: boxWidth,
+        isNew: true,
+      });
+      setTextDraft('');
+      return;
+    }
+
+    if (finalEl.type === 'rect' || finalEl.type === 'diamond') {
       const normalizedX = finalEl.width < 0 ? finalEl.x + finalEl.width : finalEl.x;
       const normalizedY = finalEl.height < 0 ? finalEl.y + finalEl.height : finalEl.y;
       const absW = Math.abs(finalEl.width);
       const absH = Math.abs(finalEl.height);
 
       if (absW < 6 && absH < 6) {
-        finalEl.width = 140;
-        finalEl.height = 90;
+        finalEl.width = finalEl.type === 'diamond' ? 120 : 140;
+        finalEl.height = finalEl.type === 'diamond' ? 100 : 90;
       } else {
         finalEl.x = normalizedX;
         finalEl.y = normalizedY;
-        finalEl.width = Math.max(20, absW);
-        finalEl.height = Math.max(20, absH);
+        finalEl.width = Math.max(24, absW);
+        finalEl.height = Math.max(24, absH);
       }
     } else if (finalEl.type === 'circle') {
       if (finalEl.radius < 8) {
         finalEl.radius = 45;
+      }
+    } else if (finalEl.type === 'line') {
+      const dx = finalEl.points[2] - finalEl.points[0];
+      const dy = finalEl.points[3] - finalEl.points[1];
+      if (Math.hypot(dx, dy) < 8) {
+        setDraftElement(null);
+        return;
       }
     } else if (finalEl.type === 'arrow') {
       const endTarget = hitTestConnectable(elements, pos.x, pos.y, finalEl.fromId);
@@ -462,11 +862,58 @@ export default function CanvasBoard({
   const handleElementSelect = (e, el) => {
     if (activeTool !== 'select') return;
     e.cancelBubble = true;
-    setSelectedId(el.id);
+    if (e.evt?.shiftKey) {
+      setSelectedIds((prev) =>
+        prev.includes(el.id) ? prev.filter((id) => id !== el.id) : [...prev, el.id]
+      );
+    } else if (!selectedIds.includes(el.id)) {
+      setSelectedIds([el.id]);
+    }
+  };
+
+  const handleElementDragStart = (e, el) => {
+    if (isReadOnly) return;
+    if (selectedIds.length > 1 && selectedIds.includes(el.id)) {
+      groupDragStartRef.current = {
+        draggedId: el.id,
+        startPos: { x: e.target.x(), y: e.target.y() },
+        snapshot: new Map(
+          elements
+            .filter((item) => selectedIds.includes(item.id))
+            .map((item) => [item.id, JSON.parse(JSON.stringify(item))])
+        ),
+      };
+    } else {
+      groupDragStartRef.current = null;
+    }
   };
 
   const handleElementDragMove = (e, el) => {
     if (isReadOnly) return;
+    const isLineLike = el.type === 'pencil' || el.type === 'line' || el.type === 'arrow';
+    if (groupDragStartRef.current && groupDragStartRef.current.draggedId === el.id) {
+      const dx = e.target.x() - groupDragStartRef.current.startPos.x;
+      const dy = e.target.y() - groupDragStartRef.current.startPos.y;
+      if (isLineLike) e.target.position({ x: 0, y: 0 });
+      const snap = groupDragStartRef.current.snapshot;
+      const updated = elements.map((item) => {
+        const orig = snap.get(item.id);
+        if (!orig) return item;
+        if (orig.type === 'pencil' || orig.type === 'line' || orig.type === 'arrow') {
+          return {
+            ...orig,
+            fromId: undefined,
+            toId: undefined,
+            points: (orig.points || []).map((v, idx) => (idx % 2 === 0 ? v + dx : v + dy)),
+          };
+        }
+        return { ...orig, x: orig.x + dx, y: orig.y + dy };
+      });
+      onElementsChange(updated, false);
+      return;
+    }
+
+    if (isLineLike) return;
     const { x, y } = e.target.position();
     const updated = elements.map((item) =>
       item.id === el.id ? { ...item, x, y } : item
@@ -476,6 +923,50 @@ export default function CanvasBoard({
 
   const handleElementDragEnd = (e, el) => {
     if (isReadOnly) return;
+    const isLineLike = el.type === 'pencil' || el.type === 'line' || el.type === 'arrow';
+
+    if (groupDragStartRef.current && groupDragStartRef.current.draggedId === el.id) {
+      const dx = e.target.x() - groupDragStartRef.current.startPos.x;
+      const dy = e.target.y() - groupDragStartRef.current.startPos.y;
+      if (isLineLike) e.target.position({ x: 0, y: 0 });
+      const snap = groupDragStartRef.current.snapshot;
+      groupDragStartRef.current = null;
+      const updated = elements.map((item) => {
+        const orig = snap.get(item.id);
+        if (!orig) return item;
+        if (orig.type === 'pencil' || orig.type === 'line' || orig.type === 'arrow') {
+          return {
+            ...orig,
+            fromId: undefined,
+            toId: undefined,
+            points: (orig.points || []).map((v, idx) => (idx % 2 === 0 ? v + dx : v + dy)),
+          };
+        }
+        return { ...orig, x: orig.x + dx, y: orig.y + dy };
+      });
+      onElementsChange(updated, true);
+      return;
+    }
+
+    if (isLineLike) {
+      const dx = e.target.x();
+      const dy = e.target.y();
+      e.target.position({ x: 0, y: 0 });
+      if (dx === 0 && dy === 0) return;
+      const updated = elements.map((item) =>
+        item.id === el.id
+          ? {
+              ...item,
+              fromId: undefined,
+              toId: undefined,
+              points: (item.points || []).map((v, idx) => (idx % 2 === 0 ? v + dx : v + dy)),
+            }
+          : item
+      );
+      onElementsChange(updated, true);
+      return;
+    }
+
     const { x, y } = e.target.position();
     const updated = elements.map((item) =>
       item.id === el.id ? { ...item, x, y } : item
@@ -501,12 +992,17 @@ export default function CanvasBoard({
       }
 
       if (item.type === 'text') {
+        const isSideResize = Math.abs(scaleY - 1) < 0.01;
+        const nextWidth = Math.max(40, Math.round(node.width() * scaleX));
+        const nextFontSize = isSideResize
+          ? item.fontSize || 32
+          : Math.max(12, Math.round((item.fontSize || 32) * scaleY));
         return {
           ...item,
           x: node.x(),
           y: node.y(),
-          width: Math.max(60, (item.width || 200) * scaleX),
-          fontSize: Math.max(10, Math.round((item.fontSize || 18) * scaleY)),
+          width: nextWidth,
+          fontSize: nextFontSize,
         };
       }
 
@@ -522,16 +1018,96 @@ export default function CanvasBoard({
     onElementsChange(updated, true);
   };
 
-  const openTextEditor = (el) => {
+  const openTextEditor = (el, evt) => {
     if (isReadOnly) return;
-    setEditingElement(el);
     if (el.type === 'tech') {
+      setEditingElement(el);
       setEditText(el.label || '');
       setEditSubtitle(el.subtitle || '');
-    } else {
-      setEditText(el.text || '');
-      setEditSubtitle('');
+      return;
     }
+    if (el.type === 'text') {
+      editingTextMountTimeRef.current = Date.now();
+      setSelectedIds([el.id]);
+      setActiveTool('select');
+      setEditingText({ ...el, isNew: false });
+      const content = el.text || '';
+      setTextDraft(content);
+
+      let caretIndex = content.length;
+      if (evt && stageRef.current) {
+        const pos = getPointerWorldPos(stageRef.current);
+        const fontSize = el.fontSize || 32;
+        const lineH = fontSize * 1.25;
+        const lines = content.split('\n');
+        const lineIdx = Math.max(
+          0,
+          Math.min(lines.length - 1, Math.floor((pos.y - el.y) / lineH))
+        );
+        const charW = fontSize * 0.52;
+        const colIdx = Math.max(
+          0,
+          Math.min(lines[lineIdx].length, Math.round((pos.x - el.x) / charW))
+        );
+        caretIndex =
+          lines.slice(0, lineIdx).reduce((acc, l) => acc + l.length + 1, 0) + colIdx;
+      }
+
+      setTimeout(() => {
+        if (textareaRef.current) {
+          textareaRef.current.focus();
+          textareaRef.current.setSelectionRange(caretIndex, caretIndex);
+        }
+      }, 15);
+    }
+  };
+
+  const commitInlineText = () => {
+    if (!editingText) return;
+    const trimmed = textDraft.trim();
+
+    if (!trimmed) {
+      if (!editingText.isNew) {
+        onElementsChange(
+          elements.filter((item) => item.id !== editingText.id),
+          true
+        );
+      }
+      setEditingText(null);
+      setSelectedId(null);
+      setActiveTool('select');
+      return;
+    }
+
+    if (editingText.isNew) {
+      const created = {
+        id: editingText.id,
+        type: 'text',
+        x: editingText.x,
+        y: editingText.y,
+        text: textDraft,
+        fontSize: editingText.fontSize || 32,
+        fontFamily: editingText.fontFamily || "'Patrick Hand', cursive",
+        align: editingText.align || 'left',
+        fontWeight: editingText.fontWeight || 'normal',
+        fontStyle: editingText.fontStyle || 'normal',
+        textDecoration: editingText.textDecoration || '',
+        fill: editingText.fill,
+        opacity: editingText.opacity ?? 1,
+        width: editingText.width || 240,
+      };
+      onElementsChange([...elements, created], true);
+      setSelectedId(created.id);
+    } else {
+      const updated = elements.map((item) =>
+        item.id === editingText.id ? { ...item, text: textDraft } : item
+      );
+      onElementsChange(updated, true);
+      setSelectedId(editingText.id);
+    }
+
+    setEditingText(null);
+    setActiveTool('select');
   };
 
   const commitTextEdit = () => {
@@ -556,7 +1132,7 @@ export default function CanvasBoard({
     setEditingElement(null);
   };
 
-  const canDragStage = isReadOnly || activeTool === 'pan';
+  const canDragStage = (isReadOnly && activeTool !== 'laser') || activeTool === 'pan';
   const canDragShapes = !isReadOnly && activeTool === 'select';
   const showPorts = !isReadOnly && activeTool === 'arrow';
 
@@ -579,6 +1155,7 @@ export default function CanvasBoard({
   return (
     <div
       ref={containerRef}
+      onContextMenu={(e) => e.preventDefault()}
       className={`relative h-full w-full overflow-hidden ${cursorClass}`}
       style={{
         backgroundColor: canvasBg,
@@ -596,6 +1173,7 @@ export default function CanvasBoard({
         scaleX={stageScale}
         scaleY={stageScale}
         draggable={canDragStage}
+        onContextMenu={(e) => e.evt.preventDefault()}
         onDragEnd={(e) => {
           if (e.target === stageRef.current) {
             setStagePos({ x: e.target.x(), y: e.target.y() });
@@ -609,7 +1187,7 @@ export default function CanvasBoard({
         <Layer>
           {/* Render Shapes, Freehand, Text, and Tech Nodes */}
           {nonArrows.map((el) => {
-            const isSelected = el.id === selectedId;
+            const isSelected = selectedIds.includes(el.id);
 
             if (el.type === 'tech') {
               return (
@@ -629,6 +1207,24 @@ export default function CanvasBoard({
               );
             }
 
+            if (el.type === 'text-box') {
+              const bx = el.width < 0 ? el.x + el.width : el.x;
+              const by = el.height < 0 ? el.y + el.height : el.y;
+              return (
+                <Rect
+                  key={el.id}
+                  x={bx}
+                  y={by}
+                  width={Math.max(2, Math.abs(el.width))}
+                  height={Math.max(24, Math.abs(el.height))}
+                  stroke="#7950F2"
+                  strokeWidth={1.5}
+                  dash={[6, 4]}
+                  listening={false}
+                />
+              );
+            }
+
             if (el.type === 'rect') {
               return (
                 <Rect
@@ -641,13 +1237,58 @@ export default function CanvasBoard({
                   fill={el.fill === 'transparent' ? 'rgba(0,0,0,0.01)' : el.fill}
                   stroke={isSelected ? '#7950F2' : el.stroke}
                   strokeWidth={isSelected ? Math.max(2.5, el.strokeWidth) : el.strokeWidth}
-                  cornerRadius={6}
+                  dash={getDashArray(el.strokeStyle, el.strokeWidth)}
+                  cornerRadius={el.cornerRadius ?? 8}
+                  opacity={el.opacity ?? 1}
                   draggable={canDragShapes}
                   onClick={(e) => handleElementSelect(e, el)}
                   onTap={(e) => handleElementSelect(e, el)}
+                  onDragStart={(e) => handleElementDragStart(e, el)}
                   onDragMove={(e) => handleElementDragMove(e, el)}
                   onDragEnd={(e) => handleElementDragEnd(e, el)}
                   onTransformEnd={(e) => handleTransformEnd(e, el)}
+                />
+              );
+            }
+
+            if (el.type === 'diamond') {
+              const w = el.width || 120;
+              const h = el.height || 100;
+              return (
+                <Line
+                  key={el.id}
+                  id={el.id}
+                  x={el.x}
+                  y={el.y}
+                  points={[w / 2, 0, w, h / 2, w / 2, h, 0, h / 2]}
+                  closed
+                  fill={el.fill === 'transparent' ? 'rgba(0,0,0,0.01)' : el.fill}
+                  stroke={isSelected ? '#7950F2' : el.stroke}
+                  strokeWidth={isSelected ? Math.max(2.5, el.strokeWidth) : el.strokeWidth}
+                  dash={getDashArray(el.strokeStyle, el.strokeWidth)}
+                  opacity={el.opacity ?? 1}
+                  draggable={canDragShapes}
+                  onClick={(e) => handleElementSelect(e, el)}
+                  onTap={(e) => handleElementSelect(e, el)}
+                  onDragStart={(e) => handleElementDragStart(e, el)}
+                  onDragMove={(e) => handleElementDragMove(e, el)}
+                  onDragEnd={(e) => handleElementDragEnd(e, el)}
+                  onTransformEnd={(e) => handleTransformEnd(e, el)}
+                />
+              );
+            }
+
+            if (el.type === 'image') {
+              return (
+                <CanvasImage
+                  key={el.id}
+                  element={el}
+                  isSelected={isSelected}
+                  isDraggable={canDragShapes}
+                  onSelect={handleElementSelect}
+                  onDragMove={handleElementDragMove}
+                  onDragEnd={handleElementDragEnd}
+                  onTransformEnd={handleTransformEnd}
                 />
               );
             }
@@ -663,9 +1304,12 @@ export default function CanvasBoard({
                   fill={el.fill === 'transparent' ? 'rgba(0,0,0,0.01)' : el.fill}
                   stroke={isSelected ? '#7950F2' : el.stroke}
                   strokeWidth={isSelected ? Math.max(2.5, el.strokeWidth) : el.strokeWidth}
+                  dash={getDashArray(el.strokeStyle, el.strokeWidth)}
+                  opacity={el.opacity ?? 1}
                   draggable={canDragShapes}
                   onClick={(e) => handleElementSelect(e, el)}
                   onTap={(e) => handleElementSelect(e, el)}
+                  onDragStart={(e) => handleElementDragStart(e, el)}
                   onDragMove={(e) => handleElementDragMove(e, el)}
                   onDragEnd={(e) => handleElementDragEnd(e, el)}
                   onTransformEnd={(e) => handleTransformEnd(e, el)}
@@ -681,35 +1325,119 @@ export default function CanvasBoard({
                   points={el.points}
                   stroke={isSelected ? '#7950F2' : el.stroke}
                   strokeWidth={el.strokeWidth || 2.5}
+                  dash={getDashArray(el.strokeStyle, el.strokeWidth)}
+                  opacity={el.opacity ?? 1}
                   tension={0.4}
                   lineCap="round"
                   lineJoin="round"
-                  hitStrokeWidth={12}
+                  hitStrokeWidth={18}
+                  draggable={canDragShapes}
                   onClick={(e) => handleElementSelect(e, el)}
                   onTap={(e) => handleElementSelect(e, el)}
+                  onDragStart={(e) => handleElementDragStart(e, el)}
+                  onDragMove={(e) => handleElementDragMove(e, el)}
+                  onDragEnd={(e) => handleElementDragEnd(e, el)}
+                />
+              );
+            }
+
+            if (el.type === 'line') {
+              const pts = el.arrowCurve === 'curved' ? getCurvedPoints(el.points, el) : el.points;
+              const heads = el.arrowHeads || 'none';
+              if (heads === 'none') {
+                return (
+                  <Line
+                    key={el.id}
+                    id={el.id}
+                    points={pts}
+                    stroke={isSelected ? '#7950F2' : el.stroke || '#5A5470'}
+                    strokeWidth={isSelected ? Math.max(3, el.strokeWidth || 2) : el.strokeWidth || 2}
+                    dash={getDashArray(el.strokeStyle, el.strokeWidth)}
+                    opacity={el.opacity ?? 1}
+                    tension={el.arrowCurve === 'curved' ? 0.5 : 0}
+                    lineCap="round"
+                    hitStrokeWidth={18}
+                    draggable={canDragShapes}
+                    onClick={(e) => handleElementSelect(e, el)}
+                    onTap={(e) => handleElementSelect(e, el)}
+                    onDragStart={(e) => handleElementDragStart(e, el)}
+                    onDragMove={(e) => handleElementDragMove(e, el)}
+                    onDragEnd={(e) => handleElementDragEnd(e, el)}
+                  />
+                );
+              }
+              return (
+                <Arrow
+                  key={el.id}
+                  id={el.id}
+                  points={pts}
+                  stroke={isSelected ? '#7950F2' : el.stroke || '#5A5470'}
+                  fill={isSelected ? '#7950F2' : el.stroke || '#5A5470'}
+                  strokeWidth={isSelected ? Math.max(3, el.strokeWidth || 2) : el.strokeWidth || 2}
+                  dash={getDashArray(el.strokeStyle, el.strokeWidth)}
+                  opacity={el.opacity ?? 1}
+                  tension={el.arrowCurve === 'curved' ? 0.5 : 0}
+                  pointerAtBeginning={heads === 'both'}
+                  pointerLength={10}
+                  pointerWidth={9}
+                  hitStrokeWidth={18}
+                  draggable={canDragShapes}
+                  onClick={(e) => handleElementSelect(e, el)}
+                  onTap={(e) => handleElementSelect(e, el)}
+                  onDragStart={(e) => handleElementDragStart(e, el)}
+                  onDragMove={(e) => handleElementDragMove(e, el)}
+                  onDragEnd={(e) => handleElementDragEnd(e, el)}
                 />
               );
             }
 
             if (el.type === 'text') {
+              const fontStyleParts = [];
+              if (el.fontWeight === 'bold') fontStyleParts.push('bold');
+              if (el.fontStyle === 'italic') fontStyleParts.push('italic');
+              const konvaFontStyle = fontStyleParts.join(' ') || 'normal';
+
               return (
                 <Text
                   key={el.id}
                   id={el.id}
                   x={el.x}
                   y={el.y}
-                  width={el.width || 220}
+                  width={el.width || 240}
                   text={el.text}
-                  fontSize={el.fontSize || 18}
+                  fontSize={el.fontSize || 32}
+                  fontFamily={el.fontFamily || "'Patrick Hand', cursive"}
+                  fontStyle={konvaFontStyle}
+                  textDecoration={el.textDecoration || ''}
+                  align={el.align || 'left'}
+                  lineHeight={1.25}
+                  wrap="word"
                   fill={el.fill || (isDark ? '#F1EFEA' : '#1E1B2E')}
-                  fontFamily="Patrick Hand, cursive"
+                  opacity={el.opacity ?? 1}
+                  visible={editingText?.id !== el.id}
                   draggable={canDragShapes}
                   onClick={(e) => handleElementSelect(e, el)}
                   onTap={(e) => handleElementSelect(e, el)}
-                  onDblClick={() => openTextEditor(el)}
-                  onDblTap={() => openTextEditor(el)}
+                  onDblClick={(e) => {
+                    e.cancelBubble = true;
+                    openTextEditor(el, e);
+                  }}
+                  onDblTap={(e) => {
+                    e.cancelBubble = true;
+                    openTextEditor(el, e);
+                  }}
+                  onDragStart={(e) => handleElementDragStart(e, el)}
                   onDragMove={(e) => handleElementDragMove(e, el)}
                   onDragEnd={(e) => handleElementDragEnd(e, el)}
+                  onTransform={(e) => {
+                    const node = e.target;
+                    const sx = node.scaleX();
+                    const sy = node.scaleY();
+                    if (Math.abs(sy - 1) < 0.01 && Math.abs(sx - 1) > 0.001) {
+                      node.width(Math.max(40, node.width() * sx));
+                      node.scaleX(1);
+                    }
+                  }}
                   onTransformEnd={(e) => handleTransformEnd(e, el)}
                 />
               );
@@ -720,8 +1448,33 @@ export default function CanvasBoard({
 
           {/* Render Smart Connector Arrows */}
           {arrows.map((arrow) => {
-            const pts = resolveArrowPoints(arrow, elementsMap);
-            const isSelected = arrow.id === selectedId;
+            const rawPts = resolveArrowPoints(arrow, elementsMap);
+            const pts = arrow.arrowCurve === 'curved' ? getCurvedPoints(rawPts, arrow) : rawPts;
+            const isSelected = selectedIds.includes(arrow.id);
+            const heads = arrow.arrowHeads === 'none' ? 'end' : arrow.arrowHeads || 'end';
+
+            if (heads === 'none') {
+              return (
+                <Line
+                  key={arrow.id}
+                  id={arrow.id}
+                  points={pts}
+                  stroke={isSelected ? '#7950F2' : arrow.stroke || '#5A5470'}
+                  strokeWidth={isSelected ? Math.max(3, arrow.strokeWidth || 2) : arrow.strokeWidth || 2}
+                  dash={getDashArray(arrow.strokeStyle, arrow.strokeWidth)}
+                  opacity={arrow.opacity ?? 1}
+                  tension={arrow.arrowCurve === 'curved' ? 0.5 : 0}
+                  lineCap="round"
+                  hitStrokeWidth={18}
+                  draggable={canDragShapes}
+                  onClick={(e) => handleElementSelect(e, arrow)}
+                  onTap={(e) => handleElementSelect(e, arrow)}
+                  onDragStart={(e) => handleElementDragStart(e, arrow)}
+                  onDragMove={(e) => handleElementDragMove(e, arrow)}
+                  onDragEnd={(e) => handleElementDragEnd(e, arrow)}
+                />
+              );
+            }
 
             return (
               <Arrow
@@ -731,29 +1484,99 @@ export default function CanvasBoard({
                 stroke={isSelected ? '#7950F2' : arrow.stroke || '#5A5470'}
                 fill={isSelected ? '#7950F2' : arrow.stroke || '#5A5470'}
                 strokeWidth={isSelected ? Math.max(3, arrow.strokeWidth || 2) : arrow.strokeWidth || 2}
+                dash={getDashArray(arrow.strokeStyle, arrow.strokeWidth)}
+                opacity={arrow.opacity ?? 1}
+                tension={arrow.arrowCurve === 'curved' ? 0.5 : 0}
+                pointerAtBeginning={heads === 'both'}
                 pointerLength={10}
                 pointerWidth={9}
-                hitStrokeWidth={14}
+                hitStrokeWidth={18}
+                draggable={canDragShapes}
                 onClick={(e) => handleElementSelect(e, arrow)}
                 onTap={(e) => handleElementSelect(e, arrow)}
+                onDragStart={(e) => handleElementDragStart(e, arrow)}
+                onDragMove={(e) => handleElementDragMove(e, arrow)}
+                onDragEnd={(e) => handleElementDragEnd(e, arrow)}
               />
             );
           })}
 
-          {/* Animated Data Flow Packets */}
+          {/* Draggable Bend Control Handle for Selected Curved Arrow or Line */}
+          {!isReadOnly &&
+            activeTool === 'select' &&
+            selectedIds.length === 1 &&
+            (() => {
+              const sel = elementsMap.get(selectedIds[0]);
+              if (!sel || (sel.type !== 'arrow' && sel.type !== 'line') || sel.arrowCurve !== 'curved') {
+                return null;
+              }
+              const rawPts = sel.type === 'arrow' ? resolveArrowPoints(sel, elementsMap) : sel.points;
+              if (!rawPts || rawPts.length < 4) return null;
+              const curvedPts = getCurvedPoints(rawPts, sel);
+              const handlePt = getPointOnArrow(curvedPts, true, 0.5);
+              const [x1, y1, x2, y2] = rawPts;
+              const dx = x2 - x1;
+              const dy = y2 - y1;
+              const dist = Math.hypot(dx, dy) || 1;
+              const nx = -dy / dist;
+              const ny = dx / dist;
+
+              const updateBendFromHandle = (hx, hy, commit) => {
+                const ctrlX = 2 * hx - (x1 + x2) / 2;
+                const ctrlY = 2 * hy - (y1 + y2) / 2;
+                const mx = (x1 + x2) / 2;
+                const my = (y1 + y2) / 2;
+                const perp = Math.round((ctrlX - mx) * nx + (ctrlY - my) * ny);
+                const next = elements.map((item) =>
+                  item.id === sel.id
+                    ? { ...item, controlPoint: { x: ctrlX, y: ctrlY }, bendOffset: perp }
+                    : item
+                );
+                onElementsChange(next, commit);
+              };
+
+              return (
+                <Circle
+                  x={handlePt.x}
+                  y={handlePt.y}
+                  radius={7}
+                  fill="#FFB703"
+                  stroke="#1E1B2E"
+                  strokeWidth={2}
+                  draggable
+                  onMouseDown={(e) => {
+                    e.cancelBubble = true;
+                  }}
+                  onDragMove={(e) => {
+                    updateBendFromHandle(e.target.x(), e.target.y(), false);
+                  }}
+                  onDragEnd={(e) => {
+                    updateBendFromHandle(e.target.x(), e.target.y(), true);
+                  }}
+                />
+              );
+            })()}
+
+          {/* Animated Data Flow Packets (supports Bidirectional Both-Ends Arrows) */}
           {isFlowPlaying &&
             arrows.map((arrow) => {
-              const pts = resolveArrowPoints(arrow, elementsMap);
-              if (pts.length < 4) return null;
-              const [x1, y1, x2, y2] = pts;
+              const rawPts = resolveArrowPoints(arrow, elementsMap);
+              if (rawPts.length < 4) return null;
+              const isCurved = arrow.arrowCurve === 'curved';
+              const pts = isCurved ? getCurvedPoints(rawPts, arrow) : rawPts;
               const t1 = flowProgress;
               const t2 = (flowProgress + 0.5) % 1;
+              const p1 = getPointOnArrow(pts, isCurved, t1);
+              const p2 = getPointOnArrow(pts, isCurved, t2);
+              const isBidirectional = arrow.arrowHeads === 'both';
+              const rp1 = isBidirectional ? getPointOnArrow(pts, isCurved, 1 - t1) : null;
+              const rp2 = isBidirectional ? getPointOnArrow(pts, isCurved, 1 - t2) : null;
 
               return (
                 <React.Fragment key={`flow-${arrow.id}`}>
                   <Circle
-                    x={x1 + (x2 - x1) * t1}
-                    y={y1 + (y2 - y1) * t1}
+                    x={p1.x}
+                    y={p1.y}
                     radius={5}
                     fill="#38BDF8"
                     shadowColor="#38BDF8"
@@ -761,27 +1584,76 @@ export default function CanvasBoard({
                     listening={false}
                   />
                   <Circle
-                    x={x1 + (x2 - x1) * t2}
-                    y={y1 + (y2 - y1) * t2}
+                    x={p2.x}
+                    y={p2.y}
                     radius={4}
                     fill="#A855F7"
                     shadowColor="#A855F7"
                     shadowBlur={10}
                     listening={false}
                   />
+                  {isBidirectional && rp1 && rp2 && (
+                    <>
+                      <Circle
+                        x={rp1.x}
+                        y={rp1.y}
+                        radius={5}
+                        fill="#FF7A66"
+                        shadowColor="#FF7A66"
+                        shadowBlur={12}
+                        listening={false}
+                      />
+                      <Circle
+                        x={rp2.x}
+                        y={rp2.y}
+                        radius={4}
+                        fill="#FCC419"
+                        shadowColor="#FCC419"
+                        shadowBlur={10}
+                        listening={false}
+                      />
+                    </>
+                  )}
                 </React.Fragment>
               );
             })}
 
+          {/* Marquee Area Selection Box */}
+          {selectionBox && (
+            <Rect
+              x={selectionBox.x}
+              y={selectionBox.y}
+              width={selectionBox.width}
+              height={selectionBox.height}
+              fill="rgba(121, 80, 242, 0.1)"
+              stroke="#7950F2"
+              strokeWidth={1.5}
+              dash={[6, 4]}
+              listening={false}
+            />
+          )}
+
           <Transformer
             ref={trRef}
             rotateEnabled={false}
+            enabledAnchors={
+              selectedId && elementsMap.get(selectedId)?.type === 'text'
+                ? [
+                    'top-left',
+                    'top-right',
+                    'middle-left',
+                    'middle-right',
+                    'bottom-left',
+                    'bottom-right',
+                  ]
+                : undefined
+            }
             borderStroke="#7950F2"
             anchorStroke="#7950F2"
             anchorFill={isDark ? '#1E1C29' : '#FFFFFF'}
             anchorSize={8}
             boundBoxFunc={(oldBox, newBox) => {
-              if (newBox.width < 30 || newBox.height < 24) {
+              if (newBox.width < 40 || newBox.height < 20) {
                 return oldBox;
               }
               return newBox;
@@ -789,18 +1661,110 @@ export default function CanvasBoard({
           />
         </Layer>
 
-        {/* Collaborator Live Cursors Layer */}
+        {/* Collaborator Live Cursors & Laser Pointer Trails Layer */}
         <Layer listening={false}>
           <LiveCursors
             cursors={cursors}
             activePageId={activePageId}
             stageScale={stageScale}
           />
+
+          {laserTrail.length > 1 && (
+            <Line
+              points={laserTrail.flatMap((p) => [p.x, p.y])}
+              stroke={laserColor}
+              strokeWidth={4}
+              tension={0.5}
+              lineCap="round"
+              lineJoin="round"
+              shadowColor={laserColor}
+              shadowBlur={14}
+              opacity={0.9}
+            />
+          )}
+
+          {Object.entries(remoteLasers).map(([sid, laser]) => {
+            if (!laser || laser.pageId !== activePageId || !laser.points || laser.points.length < 2) {
+              return null;
+            }
+            const rColor = laser.color || '#FF4D4F';
+            return (
+              <Line
+                key={`laser-${sid}`}
+                points={laser.points.flatMap((p) => [p.x, p.y])}
+                stroke={rColor}
+                strokeWidth={4}
+                tension={0.5}
+                lineCap="round"
+                lineJoin="round"
+                shadowColor={rColor}
+                shadowBlur={14}
+                opacity={0.85}
+              />
+            );
+          })}
         </Layer>
       </Stage>
 
-      {/* Inline Floating Text / Tech Node Editor */}
-      {editingElement && !isReadOnly && (
+      {/* Direct On-Canvas Inline Textarea Overlay */}
+      {editingText && !isReadOnly && (
+        <textarea
+          ref={textareaRef}
+          autoFocus
+          value={textDraft}
+          onMouseDown={(e) => e.stopPropagation()}
+          onMouseUp={(e) => e.stopPropagation()}
+          onClick={(e) => e.stopPropagation()}
+          onChange={(e) => {
+            setTextDraft(e.target.value);
+            e.target.style.height = 'auto';
+            e.target.style.height = `${e.target.scrollHeight}px`;
+          }}
+          onBlur={() => {
+            if (Date.now() - editingTextMountTimeRef.current < 150) {
+              setTimeout(() => textareaRef.current?.focus(), 0);
+              return;
+            }
+            commitInlineText();
+          }}
+          onKeyDown={(e) => {
+            e.stopPropagation();
+            if (e.key === 'Escape' || ((e.ctrlKey || e.metaKey) && e.key === 'Enter')) {
+              e.preventDefault();
+              commitInlineText();
+            }
+          }}
+          placeholder="Type here..."
+          rows={1}
+          style={{
+            position: 'absolute',
+            left: `${stagePos.x + editingText.x * stageScale}px`,
+            top: `${stagePos.y + editingText.y * stageScale}px`,
+            width: `${Math.max(120, (editingText.width || 240) * stageScale)}px`,
+            fontSize: `${(editingText.fontSize || 32) * stageScale}px`,
+            fontFamily: editingText.fontFamily || "'Patrick Hand', cursive",
+            fontWeight: editingText.fontWeight || 'normal',
+            fontStyle: editingText.fontStyle || 'normal',
+            textDecoration: editingText.textDecoration || 'none',
+            textAlign: editingText.align || 'left',
+            color: editingText.fill || (isDark ? '#F1EFEA' : '#1E1B2E'),
+            opacity: editingText.opacity ?? 1,
+            lineHeight: 1.25,
+            background: 'transparent',
+            border: '1.5px dashed #7950F2',
+            borderRadius: '6px',
+            outline: 'none',
+            resize: 'none',
+            overflow: 'hidden',
+            padding: '0px',
+            margin: '0px',
+            zIndex: 35,
+          }}
+        />
+      )}
+
+      {/* Inline Floating Tech Node Editor */}
+      {editingElement && editingElement.type === 'tech' && !isReadOnly && (
         <div className="absolute inset-0 z-30 flex items-center justify-center bg-black/35 backdrop-blur-[1px]">
           <div className="sketch-card w-full max-w-sm p-5">
             <h3 className="mb-3 text-lg font-bold">

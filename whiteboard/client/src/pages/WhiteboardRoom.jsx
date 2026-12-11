@@ -31,6 +31,7 @@ export default function WhiteboardRoom() {
   const { addToast } = useToast();
 
   const stageRef = useRef(null);
+  const fileInputRef = useRef(null);
   const isChatOpenRef = useRef(false);
   const prevUsersRef = useRef(null);
 
@@ -59,6 +60,7 @@ export default function WhiteboardRoom() {
   // Collaboration state
   const [roomUsers, setRoomUsers] = useState([]);
   const [cursors, setCursors] = useState({});
+  const [remoteLasers, setRemoteLasers] = useState({});
 
   const [canvasBg, setCanvasBg] = useState(() => {
     return theme === 'dark' ? '#13121A' : '#FAF7F0';
@@ -66,12 +68,37 @@ export default function WhiteboardRoom() {
 
   // Canvas & tool state
   const [activeTool, setActiveTool] = useState('select');
+  const [selectMode, setSelectMode] = useState('single');
+  const [laserColor, setLaserColor] = useState('#FF4D4F');
   const [strokeColor, setStrokeColor] = useState(() => {
     return theme === 'dark' ? '#F1EFEA' : '#1E1B2E';
   });
   const [fillColor, setFillColor] = useState('transparent');
   const [strokeWidth, setStrokeWidth] = useState(2);
-  const [selectedId, setSelectedId] = useState(null);
+  const [strokeStyle, setStrokeStyle] = useState('solid');
+  const [cornerRadius, setCornerRadius] = useState(8);
+  const [opacity, setOpacity] = useState(1);
+  const [textSize, setTextSize] = useState(32);
+  const [textFont, setTextFont] = useState("'Patrick Hand', cursive");
+  const [textAlign, setTextAlign] = useState('left');
+  const [textBold, setTextBold] = useState(false);
+  const [textItalic, setTextItalic] = useState(false);
+  const [textUnderline, setTextUnderline] = useState(false);
+  const [arrowCurve, setArrowCurve] = useState('straight');
+  const [arrowHeads, setArrowHeads] = useState('end');
+  const [bendOffset, setBendOffset] = useState(50);
+  const [selectedIds, setSelectedIds] = useState([]);
+  const selectedId = selectedIds.length === 1 ? selectedIds[0] : null;
+  const setSelectedId = useCallback((id) => {
+    setSelectedIds(id ? [id] : []);
+  }, []);
+
+  const handleSelectTool = useCallback((toolId) => {
+    setActiveTool(toolId);
+    if (toolId !== 'select') {
+      setSelectedIds([]);
+    }
+  }, []);
   const [stageScale, setStageScale] = useState(1);
   const [stagePos, setStagePos] = useState({ x: 0, y: 0 });
   const [isFlowPlaying, setIsFlowPlaying] = useState(false);
@@ -81,11 +108,28 @@ export default function WhiteboardRoom() {
   const [undoStack, setUndoStack] = useState([]);
   const [redoStack, setRedoStack] = useState([]);
 
-  // Modals & Chat Drawer
+  // Modals, Menu & Chat Drawer (mutually exclusive)
   const [isShareOpen, setIsShareOpen] = useState(false);
   const [isSnapshotsOpen, setIsSnapshotsOpen] = useState(false);
+  const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [isChatOpen, setIsChatOpen] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
+
+  const handleToggleMenu = useCallback(() => {
+    setIsMenuOpen((prev) => {
+      const next = !prev;
+      if (next) setIsChatOpen(false);
+      return next;
+    });
+  }, []);
+
+  const handleToggleChat = useCallback(() => {
+    setIsChatOpen((prev) => {
+      const next = !prev;
+      if (next) setIsMenuOpen(false);
+      return next;
+    });
+  }, []);
 
   const isReadOnly = permission === 'viewer';
 
@@ -233,9 +277,26 @@ export default function WhiteboardRoom() {
       }
     };
 
+    const handleLaserSync = ({ socketId, points, pageId, color }) => {
+      setRemoteLasers((prev) => ({
+        ...prev,
+        [socketId]: { points, pageId, color: color || '#FF4D4F', updatedAt: Date.now() },
+      }));
+      setTimeout(() => {
+        setRemoteLasers((prev) => {
+          const entry = prev[socketId];
+          if (!entry || Date.now() - entry.updatedAt < 1450) return prev;
+          const next = { ...prev };
+          delete next[socketId];
+          return next;
+        });
+      }, 1500);
+    };
+
     socket.on('room-users', handleRoomUsers);
     socket.on('cursor-update', handleCursorUpdate);
     socket.on('cursor-remove', handleCursorRemove);
+    socket.on('laser-pointer-sync', handleLaserSync);
     socket.on('canvas-sync', handleCanvasSync);
     socket.on('board-meta-sync', handleMetaSync);
     socket.on('receive-message', handleReceiveMessage);
@@ -245,6 +306,7 @@ export default function WhiteboardRoom() {
       socket.off('room-users', handleRoomUsers);
       socket.off('cursor-update', handleCursorUpdate);
       socket.off('cursor-remove', handleCursorRemove);
+      socket.off('laser-pointer-sync', handleLaserSync);
       socket.off('canvas-sync', handleCanvasSync);
       socket.off('board-meta-sync', handleMetaSync);
       socket.off('receive-message', handleReceiveMessage);
@@ -300,12 +362,129 @@ export default function WhiteboardRoom() {
     socket?.emit('canvas-update', { roomId, pages: next });
   }, [isReadOnly, redoStack, pages, socket, roomId]);
 
-  const handleDeleteSelected = useCallback(() => {
+  const selectedElement = useMemo(() => {
+    return selectedId ? activeElements.find((el) => el.id === selectedId) || null : null;
+  }, [activeElements, selectedId]);
+
+  const handleUpdateSelected = useCallback(
+    (patch) => {
+      if (isReadOnly || selectedIds.length === 0) return;
+      const selectedSet = new Set(selectedIds);
+      const nextElements = activeElements.map((el) =>
+        selectedSet.has(el.id) ? { ...el, ...patch } : el
+      );
+      handleElementsChange(nextElements, true);
+    },
+    [isReadOnly, selectedIds, activeElements, handleElementsChange]
+  );
+
+  const handleBringForward = useCallback(() => {
     if (isReadOnly || !selectedId) return;
-    const nextElements = activeElements.filter((el) => el.id !== selectedId);
-    handleElementsChange(nextElements, true);
-    setSelectedId(null);
+    const idx = activeElements.findIndex((el) => el.id === selectedId);
+    if (idx === -1 || idx === activeElements.length - 1) return;
+    const next = [...activeElements];
+    [next[idx], next[idx + 1]] = [next[idx + 1], next[idx]];
+    handleElementsChange(next, true);
   }, [isReadOnly, selectedId, activeElements, handleElementsChange]);
+
+  const handleSendBackward = useCallback(() => {
+    if (isReadOnly || !selectedId) return;
+    const idx = activeElements.findIndex((el) => el.id === selectedId);
+    if (idx <= 0) return;
+    const next = [...activeElements];
+    [next[idx - 1], next[idx]] = [next[idx], next[idx - 1]];
+    handleElementsChange(next, true);
+  }, [isReadOnly, selectedId, activeElements, handleElementsChange]);
+
+  const handleDuplicateSelected = useCallback(() => {
+    if (isReadOnly || selectedIds.length === 0) return;
+    const selectedSet = new Set(selectedIds);
+    const clones = activeElements
+      .filter((el) => selectedSet.has(el.id))
+      .map((el) => {
+        const clone = JSON.parse(JSON.stringify(el));
+        clone.id = `el-${crypto.randomUUID ? crypto.randomUUID() : Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+        if (typeof clone.x === 'number') clone.x += 20;
+        if (typeof clone.y === 'number') clone.y += 20;
+        if (Array.isArray(clone.points)) {
+          clone.points = clone.points.map((v) => v + 20);
+        }
+        return clone;
+      });
+    if (clones.length === 0) return;
+    handleElementsChange([...activeElements, ...clones], true);
+    setSelectedIds(clones.map((c) => c.id));
+    addToast(clones.length > 1 ? `Duplicated ${clones.length} items` : 'Element duplicated', 'info');
+  }, [isReadOnly, selectedIds, activeElements, handleElementsChange, addToast]);
+
+  const placeImageFile = useCallback(
+    (file) => {
+      if (isReadOnly || !file || !file.type.startsWith('image/')) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const src = reader.result;
+        const img = new window.Image();
+        img.onload = () => {
+          const maxDim = 360;
+          const scale = Math.min(1, maxDim / Math.max(img.width || 240, img.height || 180));
+          const width = Math.max(60, Math.round((img.width || 240) * scale));
+          const height = Math.max(40, Math.round((img.height || 180) * scale));
+
+          const stage = stageRef.current;
+          const viewCenterX = stage ? (stage.width() / 2 - stagePos.x) / stageScale : 400;
+          const viewCenterY = stage ? (stage.height() / 2 - stagePos.y) / stageScale : 300;
+
+          const newImgEl = {
+            id: `img-${crypto.randomUUID ? crypto.randomUUID() : Date.now()}`,
+            type: 'image',
+            src,
+            x: Math.round(viewCenterX - width / 2),
+            y: Math.round(viewCenterY - height / 2),
+            width,
+            height,
+            cornerRadius: 0,
+            opacity: 1,
+          };
+          handleElementsChange([...activeElements, newImgEl], true);
+          setSelectedId(newImgEl.id);
+          setActiveTool('select');
+          addToast('Image added to canvas!', 'success');
+        };
+        img.src = src;
+      };
+      reader.readAsDataURL(file);
+    },
+    [isReadOnly, stagePos.x, stagePos.y, stageScale, activeElements, handleElementsChange, addToast]
+  );
+
+  // Clipboard image paste (Ctrl+V)
+  useEffect(() => {
+    const handlePaste = (e) => {
+      if (isReadOnly) return;
+      const items = e.clipboardData?.items;
+      if (!items) return;
+      for (const item of items) {
+        if (item.type.startsWith('image/')) {
+          const file = item.getAsFile();
+          if (file) {
+            e.preventDefault();
+            placeImageFile(file);
+            break;
+          }
+        }
+      }
+    };
+    window.addEventListener('paste', handlePaste);
+    return () => window.removeEventListener('paste', handlePaste);
+  }, [isReadOnly, placeImageFile]);
+
+  const handleDeleteSelected = useCallback(() => {
+    if (isReadOnly || selectedIds.length === 0) return;
+    const selectedSet = new Set(selectedIds);
+    const nextElements = activeElements.filter((el) => !selectedSet.has(el.id));
+    handleElementsChange(nextElements, true);
+    setSelectedIds([]);
+  }, [isReadOnly, selectedIds, activeElements, handleElementsChange]);
 
   // Keyboard shortcuts
   useEffect(() => {
@@ -328,17 +507,35 @@ export default function WhiteboardRoom() {
         return;
       }
 
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd') {
+        if (selectedIds.length > 0 && !isReadOnly) {
+          e.preventDefault();
+          handleDuplicateSelected();
+        }
+        return;
+      }
+
       if (e.key === 'Delete' || e.key === 'Backspace') {
-        if (selectedId && !isReadOnly) {
+        if (selectedIds.length > 0 && !isReadOnly) {
           e.preventDefault();
           handleDeleteSelected();
         }
         return;
       }
 
+      const key = e.key.toLowerCase();
+      if (key === 'k') {
+        handleSelectTool('laser');
+        return;
+      }
+
       if (isReadOnly) return;
 
-      const key = e.key.toLowerCase();
+      if (key === 'i') {
+        fileInputRef.current?.click();
+        return;
+      }
+
       const toolMap = {
         v: 'select',
         1: 'select',
@@ -348,21 +545,27 @@ export default function WhiteboardRoom() {
         3: 'pencil',
         r: 'rect',
         4: 'rect',
+        d: 'diamond',
+        5: 'diamond',
         c: 'circle',
-        5: 'circle',
+        6: 'circle',
         a: 'arrow',
-        6: 'arrow',
+        7: 'arrow',
+        l: 'line',
+        8: 'line',
         t: 'text',
-        7: 'text',
+        9: 'text',
+        e: 'eraser',
+        0: 'eraser',
       };
       if (toolMap[key]) {
-        setActiveTool(toolMap[key]);
+        handleSelectTool(toolMap[key]);
       }
     };
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [handleUndo, handleRedo, handleDeleteSelected, selectedId, isReadOnly]);
+  }, [handleUndo, handleRedo, handleDeleteSelected, handleDuplicateSelected, handleSelectTool, selectedIds, isReadOnly]);
 
   const handleAddTechNode = (techType) => {
     if (isReadOnly) return;
@@ -538,6 +741,10 @@ export default function WhiteboardRoom() {
     socket?.emit('cursor-move', { roomId, x, y, pageId: activePageId });
   };
 
+  const handleLaserMove = (points) => {
+    socket?.emit('laser-pointer', { roomId, points, pageId: activePageId, color: laserColor });
+  };
+
   const handleSendMessage = ({ type, text, audioData }) => {
     socket?.emit('send-message', { roomId, type, text, audioData });
   };
@@ -633,6 +840,18 @@ export default function WhiteboardRoom() {
 
   return (
     <div className="relative h-screen w-screen overflow-hidden">
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="image/png,image/jpeg,image/svg+xml,image/webp"
+        className="hidden"
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          if (file) placeImageFile(file);
+          e.target.value = '';
+        }}
+      />
+
       <main className="relative h-full w-full">
         <CanvasBoard
           stageRef={stageRef}
@@ -640,9 +859,25 @@ export default function WhiteboardRoom() {
           onElementsChange={handleElementsChange}
           activeTool={activeTool}
           setActiveTool={setActiveTool}
+          selectMode={selectMode}
+          laserColor={laserColor}
           strokeColor={strokeColor}
           fillColor={fillColor}
           strokeWidth={strokeWidth}
+          strokeStyle={strokeStyle}
+          cornerRadius={cornerRadius}
+          opacity={opacity}
+          textSize={textSize}
+          textFont={textFont}
+          textAlign={textAlign}
+          textBold={textBold}
+          textItalic={textItalic}
+          textUnderline={textUnderline}
+          arrowCurve={arrowCurve}
+          arrowHeads={arrowHeads}
+          bendOffset={bendOffset}
+          selectedIds={selectedIds}
+          setSelectedIds={setSelectedIds}
           selectedId={selectedId}
           setSelectedId={setSelectedId}
           stageScale={stageScale}
@@ -652,8 +887,10 @@ export default function WhiteboardRoom() {
           isFlowPlaying={isFlowPlaying}
           isReadOnly={isReadOnly}
           cursors={cursors}
+          remoteLasers={remoteLasers}
           activePageId={activePageId}
           onCursorMove={handleCursorMove}
+          onLaserMove={handleLaserMove}
           theme={theme}
           canvasBg={canvasBg}
         />
@@ -664,15 +901,17 @@ export default function WhiteboardRoom() {
         onRenameBoard={handleRenameBoard}
         roomId={roomId}
         activeTool={activeTool}
-        setActiveTool={setActiveTool}
+        setActiveTool={handleSelectTool}
+        onTriggerImageUpload={() => fileInputRef.current?.click()}
         onAddTechNode={handleAddTechNode}
         isFlowPlaying={isFlowPlaying}
         onToggleFlow={() => setIsFlowPlaying((p) => !p)}
         onOpenSnapshots={() => setIsSnapshotsOpen(true)}
         onExportPng={handleExportPng}
         onOpenShare={() => setIsShareOpen(true)}
-        onToggleChat={() => setIsChatOpen((o) => !o)}
-        unreadCount={unreadCount}
+        isMenuOpen={isMenuOpen}
+        setIsMenuOpen={setIsMenuOpen}
+        onToggleMenu={handleToggleMenu}
         onManualSave={handleManualSave}
         saveStatus={saveStatus}
         onClearPage={handleClearPage}
@@ -686,12 +925,47 @@ export default function WhiteboardRoom() {
       />
 
       <LeftToolbar
+        activeTool={activeTool}
+        selectMode={selectMode}
+        setSelectMode={setSelectMode}
+        laserColor={laserColor}
+        setLaserColor={setLaserColor}
+        selectedElement={selectedElement}
+        selectedIds={selectedIds}
         strokeColor={strokeColor}
         setStrokeColor={setStrokeColor}
         fillColor={fillColor}
         setFillColor={setFillColor}
         strokeWidth={strokeWidth}
         setStrokeWidth={setStrokeWidth}
+        strokeStyle={strokeStyle}
+        setStrokeStyle={setStrokeStyle}
+        cornerRadius={cornerRadius}
+        setCornerRadius={setCornerRadius}
+        opacity={opacity}
+        setOpacity={setOpacity}
+        textSize={textSize}
+        setTextSize={setTextSize}
+        textFont={textFont}
+        setTextFont={setTextFont}
+        textAlign={textAlign}
+        setTextAlign={setTextAlign}
+        textBold={textBold}
+        setTextBold={setTextBold}
+        textItalic={textItalic}
+        setTextItalic={setTextItalic}
+        textUnderline={textUnderline}
+        setTextUnderline={setTextUnderline}
+        arrowCurve={arrowCurve}
+        setArrowCurve={setArrowCurve}
+        arrowHeads={arrowHeads}
+        setArrowHeads={setArrowHeads}
+        bendOffset={bendOffset}
+        setBendOffset={setBendOffset}
+        onUpdateSelected={handleUpdateSelected}
+        onBringForward={handleBringForward}
+        onSendBackward={handleSendBackward}
+        onDuplicateSelected={handleDuplicateSelected}
         selectedId={selectedId}
         onDeleteSelected={handleDeleteSelected}
         isReadOnly={isReadOnly}
@@ -721,9 +995,12 @@ export default function WhiteboardRoom() {
 
       <ChatDrawer
         isOpen={isChatOpen}
+        isMenuOpen={isMenuOpen}
+        onToggle={handleToggleChat}
         onClose={() => setIsChatOpen(false)}
         messages={messages}
         currentUserId={user?._id}
+        unreadCount={unreadCount}
         onSendMessage={handleSendMessage}
       />
 

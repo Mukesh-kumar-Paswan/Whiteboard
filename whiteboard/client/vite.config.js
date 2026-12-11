@@ -4,11 +4,10 @@ import tailwindcss from '@tailwindcss/vite'
 
 // https://vite.dev/config/
 export default defineConfig({
+  plugins: [tailwindcss(), react()],
   devtools: {
-    // Remove this `apply` property to enable devtools for build as well
-    apply: 'serve',
+    enabled: false,
   },
-  plugins: [tailwindcss(),react()],
   server: {
     port: 5173,
   },

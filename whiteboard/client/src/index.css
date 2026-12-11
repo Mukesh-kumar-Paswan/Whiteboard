@@ -146,31 +146,75 @@ button,
 
 /* Animal & Doodle Animations */
 @keyframes animalHop {
-  0%, 100% { transform: translateY(0) rotate(-2deg); }
-  45% { transform: translateY(-12px) rotate(3deg); }
-  65% { transform: translateY(-3px) rotate(-1deg); }
+
+  0%,
+  100% {
+    transform: translateY(0) rotate(-2deg);
+  }
+
+  45% {
+    transform: translateY(-12px) rotate(3deg);
+  }
+
+  65% {
+    transform: translateY(-3px) rotate(-1deg);
+  }
 }
 
 @keyframes animalWiggle {
-  0%, 100% { transform: rotate(-3deg) scale(1); }
-  50% { transform: rotate(4deg) scale(1.03); }
+
+  0%,
+  100% {
+    transform: rotate(-3deg) scale(1);
+  }
+
+  50% {
+    transform: rotate(4deg) scale(1.03);
+  }
 }
 
 @keyframes animalFloat {
-  0%, 100% { transform: translate(0, 0) rotate(0deg); }
-  50% { transform: translate(6px, -10px) rotate(3deg); }
+
+  0%,
+  100% {
+    transform: translate(0, 0) rotate(0deg);
+  }
+
+  50% {
+    transform: translate(6px, -10px) rotate(3deg);
+  }
 }
 
 @keyframes animalFlutter {
-  0%, 100% { transform: translate(0, 0) rotate(-4deg) scaleX(1); }
-  25% { transform: translate(8px, -7px) rotate(3deg) scaleX(0.92); }
-  50% { transform: translate(14px, 2px) rotate(6deg) scaleX(1); }
-  75% { transform: translate(5px, 8px) rotate(-2deg) scaleX(0.92); }
+
+  0%,
+  100% {
+    transform: translate(0, 0) rotate(-4deg) scaleX(1);
+  }
+
+  25% {
+    transform: translate(8px, -7px) rotate(3deg) scaleX(0.92);
+  }
+
+  50% {
+    transform: translate(14px, 2px) rotate(6deg) scaleX(1);
+  }
+
+  75% {
+    transform: translate(5px, 8px) rotate(-2deg) scaleX(0.92);
+  }
 }
 
 @keyframes animalPeek {
-  0%, 100% { transform: translateY(4px); }
-  50% { transform: translateY(-5px); }
+
+  0%,
+  100% {
+    transform: translateY(4px);
+  }
+
+  50% {
+    transform: translateY(-5px);
+  }
 }
 
 .animate-hop {
