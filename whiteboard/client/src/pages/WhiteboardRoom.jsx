@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { Lock, ArrowLeft } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useSocket } from '../context/SocketContext';
@@ -12,6 +12,7 @@ import TopBar from '../components/toolbar/TopBar';
 import LeftToolbar from '../components/toolbar/LeftToolbar';
 import BottomBar from '../components/toolbar/BottomBar';
 import ShareModal from '../components/modals/ShareModal';
+import GroupSettingsModal from '../components/modals/GroupSettingsModal';
 import SnapshotsModal from '../components/modals/SnapshotsModal';
 import ChatDrawer from '../components/modals/ChatDrawer';
 
@@ -22,10 +23,9 @@ export default function WhiteboardRoom() {
   const roomId = (rawRoomId || '').trim().toUpperCase();
   const location = useLocation();
   const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
-  const requestedRole = searchParams.get('role') || undefined;
 
   const { user } = useAuth();
+  const currentUserId = String(user?._id || user?.id || '');
   const { socket, isConnected } = useSocket();
   const { theme, toggleTheme } = useTheme();
   const { addToast } = useToast();
@@ -47,6 +47,10 @@ export default function WhiteboardRoom() {
   const [boardMeta, setBoardMeta] = useState({
     name: 'Untitled Architecture',
     defaultPermission: 'editor',
+    isLocked: false,
+    isClosed: false,
+    maxMembers: null,
+    pauseEditing: false,
     hasPassword: false,
     password: '',
     isOwner: false,
@@ -102,6 +106,7 @@ export default function WhiteboardRoom() {
   const [stageScale, setStageScale] = useState(1);
   const [stagePos, setStagePos] = useState({ x: 0, y: 0 });
   const [isFlowPlaying, setIsFlowPlaying] = useState(false);
+  const [flowSpeed, setFlowSpeed] = useState(1);
   const [saveStatus, setSaveStatus] = useState('saved');
 
   // Undo / Redo stacks
@@ -110,9 +115,11 @@ export default function WhiteboardRoom() {
 
   // Modals, Menu & Chat Drawer (mutually exclusive)
   const [isShareOpen, setIsShareOpen] = useState(false);
+  const [isGroupSettingsOpen, setIsGroupSettingsOpen] = useState(false);
   const [isSnapshotsOpen, setIsSnapshotsOpen] = useState(false);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [isChatOpen, setIsChatOpen] = useState(false);
+  const [chatDrawerTab, setChatDrawerTab] = useState('chat');
   const [unreadCount, setUnreadCount] = useState(0);
 
   const handleToggleMenu = useCallback(() => {
@@ -131,7 +138,34 @@ export default function WhiteboardRoom() {
     });
   }, []);
 
-  const isReadOnly = permission === 'viewer';
+  const handleOpenMembersTab = useCallback(() => {
+    setIsMenuOpen(false);
+    setChatDrawerTab('members');
+    setIsChatOpen(true);
+  }, []);
+
+  const isReadOnly =
+    permission === 'viewer' || (Boolean(boardMeta.pauseEditing) && !boardMeta.isOwner);
+
+  const boardMetaRef = useRef(boardMeta);
+  const userIdentityRef = useRef({ name: user?.name, email: user?.email });
+  const activePageIdRef = useRef(activePageId);
+  useEffect(() => {
+    boardMetaRef.current = boardMeta;
+  }, [boardMeta]);
+  useEffect(() => {
+    userIdentityRef.current = { name: user?.name, email: user?.email };
+  }, [user?.name, user?.email]);
+  useEffect(() => {
+    activePageIdRef.current = activePageId;
+  }, [activePageId]);
+
+  useEffect(() => {
+    if (isReadOnly) {
+      setSelectedIds([]);
+      setActiveTool((curr) => (curr === 'pan' || curr === 'laser' ? curr : 'pan'));
+    }
+  }, [isReadOnly]);
 
   const handleToggleTheme = useCallback(() => {
     const next = theme === 'light' ? 'dark' : 'light';
@@ -159,9 +193,13 @@ export default function WhiteboardRoom() {
     setBoardMeta({
       name: data.name || 'Untitled Architecture',
       defaultPermission: data.defaultPermission || 'editor',
+      isLocked: Boolean(data.isLocked),
+      isClosed: Boolean(data.isClosed),
+      maxMembers: data.maxMembers || null,
+      pauseEditing: Boolean(data.pauseEditing),
       hasPassword: Boolean(data.hasPassword),
       password: data.password || '',
-      isOwner: Boolean(data.isOwner) || Boolean(user && data.owner && data.owner === user._id),
+      isOwner: Boolean(data.isOwner) || Boolean(currentUserId && data.owner && String(data.owner) === currentUserId),
     });
     setPermission(data.permission || 'editor');
     setPages(loadedPages);
@@ -173,7 +211,7 @@ export default function WhiteboardRoom() {
     setNeedsPassword(false);
     setLoadError('');
     setLoading(false);
-  }, [user]);
+  }, [currentUserId]);
 
   const joinRoomViaApi = useCallback(
     async (pwd = '') => {
@@ -182,7 +220,6 @@ export default function WhiteboardRoom() {
       try {
         const { data } = await api.post(`/boards/${roomId}/join`, {
           password: pwd,
-          requestedRole,
         });
         hydrateBoard(data);
       } catch (err) {
@@ -194,11 +231,18 @@ export default function WhiteboardRoom() {
           setLoading(false);
           return;
         }
+        if (res?.status === 403 && (res.data?.banned || res.data?.closed || res.data?.full || res.data?.locked)) {
+          const msg = res.data.message || 'Unable to join room';
+          addToast(msg, 'error');
+          setLoadError(msg);
+          setLoading(false);
+          return;
+        }
         setLoadError(res?.data?.message || 'Failed to load room');
         setLoading(false);
       }
     },
-    [roomId, requestedRole, hydrateBoard]
+    [roomId, hydrateBoard]
   );
 
   // Initial board load
@@ -211,28 +255,36 @@ export default function WhiteboardRoom() {
     joinRoomViaApi(location.state?.password || '');
   }, [roomId, location.state, hydrateBoard, joinRoomViaApi]);
 
-  // Socket.io room join & listeners
+  // Socket.io room join & listeners (ONLY depends on roomId & authenticated userId)
   useEffect(() => {
-    if (!socket || !isConnected || loading || needsPassword || loadError || !user) return;
+    if (!socket || !isConnected || loading || needsPassword || loadError || !currentUserId) return;
 
-    socket.emit('join-room', {
-      roomId,
-      userId: user._id,
-      userName: user.name,
-      permission,
-      activePageId,
-    });
+    socket.emit(
+      'join-room',
+      {
+        roomId,
+        userId: currentUserId,
+        userName: userIdentityRef.current.name,
+        userEmail: userIdentityRef.current.email || '',
+        activePageId: activePageIdRef.current,
+      },
+      (ack) => {
+        if (ack && ack.success === false && ack.error) {
+          addToast(ack.error, 'error');
+        }
+      }
+    );
 
     const handleRoomUsers = (users) => {
       const nextMap = new Map(users.map((u) => [u.socketId, u]));
       if (prevUsersRef.current !== null) {
         for (const [sid, u] of nextMap.entries()) {
-          if (!prevUsersRef.current.has(sid) && u.userId !== user._id) {
+          if (!prevUsersRef.current.has(sid) && String(u.userId) !== currentUserId) {
             addToast(`${u.userName || 'A collaborator'} joined the board`, 'info');
           }
         }
         for (const [sid, prevU] of prevUsersRef.current.entries()) {
-          if (!nextMap.has(sid) && prevU.userId !== user._id) {
+          if (!nextMap.has(sid) && String(prevU.userId) !== currentUserId) {
             addToast(`${prevU.userName || 'A collaborator'} left the board`, 'info');
           }
         }
@@ -261,13 +313,54 @@ export default function WhiteboardRoom() {
       );
     };
 
-    const handleMetaSync = ({ name, defaultPermission, hasPassword }) => {
-      setBoardMeta((prev) => ({
-        ...prev,
-        name: name ?? prev.name,
-        defaultPermission: defaultPermission ?? prev.defaultPermission,
-        hasPassword: hasPassword ?? prev.hasPassword,
+    const handleMetaSync = (payload = {}) => {
+      const prev = boardMetaRef.current;
+      const nextName = payload.name ?? payload.title ?? prev.name;
+      const nextDefaultPerm = payload.defaultPermission ?? payload.defaultRole ?? prev.defaultPermission;
+      const nextHasPwd = payload.hasPassword ?? prev.hasPassword;
+      const nextLocked = payload.isLocked ?? prev.isLocked;
+      const nextClosed = payload.isClosed ?? prev.isClosed;
+      const nextMax = payload.maxMembers !== undefined ? payload.maxMembers : prev.maxMembers;
+      const nextPaused = payload.pauseEditing ?? payload.isEditingPaused ?? prev.pauseEditing;
+
+      if (!prev.isOwner) {
+        if (nextPaused !== prev.pauseEditing) {
+          addToast(
+            nextPaused ? 'Host paused editing for members' : 'Host reopened editing',
+            'info'
+          );
+        } else if (nextClosed !== prev.isClosed) {
+          addToast(
+            nextClosed
+              ? 'Host closed the group to new joiners'
+              : 'Host reopened the group to new joiners',
+            'info'
+          );
+        } else if (nextName !== prev.name) {
+          addToast(`Host renamed board to '${nextName}'`, 'info');
+        } else if (
+          nextDefaultPerm !== prev.defaultPermission ||
+          nextMax !== prev.maxMembers ||
+          nextHasPwd !== prev.hasPassword
+        ) {
+          addToast('Room settings updated by host', 'info');
+        }
+      }
+
+      setBoardMeta((curr) => ({
+        ...curr,
+        name: nextName,
+        defaultPermission: nextDefaultPerm,
+        hasPassword: nextHasPwd,
+        isLocked: nextLocked,
+        isClosed: nextClosed,
+        maxMembers: nextMax,
+        pauseEditing: nextPaused,
       }));
+
+      if (Array.isArray(payload.members)) {
+        setRoomUsers(payload.members);
+      }
     };
 
     const handleReceiveMessage = (msg) => {
@@ -293,13 +386,73 @@ export default function WhiteboardRoom() {
       }, 1500);
     };
 
+    const handleFlowSync = ({ isFlowPlaying: nextFlow, flowSpeed: nextSpeed, triggeredBy }) => {
+      setIsFlowPlaying(Boolean(nextFlow));
+      if (nextSpeed) setFlowSpeed(nextSpeed);
+      if (triggeredBy) {
+        addToast(
+          `${triggeredBy} ${nextFlow ? 'started' : 'stopped'} Data Flow`,
+          'info'
+        );
+      }
+    };
+
+    const handleJoinError = ({ banned, closed, full, message }) => {
+      const msg = message || 'Unable to join room';
+      addToast(msg, 'error');
+      if (banned || closed || full) {
+        navigate('/dashboard', { replace: true });
+      } else {
+        setLoadError(msg);
+      }
+    };
+
+    const handleRoomClosedByHost = ({ message }) => {
+      addToast(message || 'This group has been closed because the host left', 'error');
+      navigate('/dashboard', { replace: true });
+    };
+
+    const handleRoomJoined = ({ permission: serverPerm, isOwner: serverIsOwner, name: serverName }) => {
+      if (serverPerm) {
+        setPermission(serverPerm);
+      }
+      setBoardMeta((prev) => ({
+        ...prev,
+        isOwner: typeof serverIsOwner === 'boolean' ? serverIsOwner : prev.isOwner,
+        name: serverName || prev.name,
+      }));
+    };
+
+    const handleMemberRoleUpdated = ({ permission: nextPermission }) => {
+      if (!nextPermission) return;
+      setPermission(nextPermission);
+      addToast(
+        nextPermission === 'viewer'
+          ? 'Your role was changed to Viewer (Read Only) by the host'
+          : 'Your role was changed to Editor (Can Draw) by the host',
+        'info'
+      );
+    };
+
+    const handleMemberKicked = ({ message }) => {
+      addToast(message || 'You have been removed from this room by the host', 'error');
+      navigate('/dashboard', { replace: true });
+    };
+
     socket.on('room-users', handleRoomUsers);
     socket.on('cursor-update', handleCursorUpdate);
     socket.on('cursor-remove', handleCursorRemove);
     socket.on('laser-pointer-sync', handleLaserSync);
+    socket.on('flow-sync', handleFlowSync);
     socket.on('canvas-sync', handleCanvasSync);
     socket.on('board-meta-sync', handleMetaSync);
+    socket.on('room:settings-updated', handleMetaSync);
     socket.on('receive-message', handleReceiveMessage);
+    socket.on('join-error', handleJoinError);
+    socket.on('room:joined', handleRoomJoined);
+    socket.on('room:closed-by-host', handleRoomClosedByHost);
+    socket.on('member:role-updated', handleMemberRoleUpdated);
+    socket.on('member:kicked', handleMemberKicked);
 
     return () => {
       socket.emit('leave-room', { roomId });
@@ -307,11 +460,18 @@ export default function WhiteboardRoom() {
       socket.off('cursor-update', handleCursorUpdate);
       socket.off('cursor-remove', handleCursorRemove);
       socket.off('laser-pointer-sync', handleLaserSync);
+      socket.off('flow-sync', handleFlowSync);
       socket.off('canvas-sync', handleCanvasSync);
       socket.off('board-meta-sync', handleMetaSync);
+      socket.off('room:settings-updated', handleMetaSync);
       socket.off('receive-message', handleReceiveMessage);
+      socket.off('join-error', handleJoinError);
+      socket.off('room:joined', handleRoomJoined);
+      socket.off('room:closed-by-host', handleRoomClosedByHost);
+      socket.off('member:role-updated', handleMemberRoleUpdated);
+      socket.off('member:kicked', handleMemberKicked);
     };
-  }, [socket, isConnected, loading, needsPassword, loadError, user, roomId, permission]);
+  }, [socket, isConnected, loading, needsPassword, loadError, currentUserId, roomId]);
 
   const activePage = useMemo(() => {
     return pages.find((p) => p.id === activePageId) || pages[0];
@@ -478,6 +638,24 @@ export default function WhiteboardRoom() {
     return () => window.removeEventListener('paste', handlePaste);
   }, [isReadOnly, placeImageFile]);
 
+  const handleToggleFlow = useCallback(() => {
+    if (isReadOnly) return;
+    setIsFlowPlaying((prev) => {
+      const next = !prev;
+      socket?.emit('flow-toggle', { roomId, isFlowPlaying: next, flowSpeed });
+      return next;
+    });
+  }, [isReadOnly, socket, roomId, flowSpeed]);
+
+  const handleChangeFlowSpeed = useCallback(
+    (nextSpeed) => {
+      if (isReadOnly) return;
+      setFlowSpeed(nextSpeed);
+      socket?.emit('flow-toggle', { roomId, isFlowPlaying, flowSpeed: nextSpeed });
+    },
+    [isReadOnly, socket, roomId, isFlowPlaying]
+  );
+
   const handleDeleteSelected = useCallback(() => {
     if (isReadOnly || selectedIds.length === 0) return;
     const selectedSet = new Set(selectedIds);
@@ -491,6 +669,14 @@ export default function WhiteboardRoom() {
     const handleKeyDown = (e) => {
       const tag = e.target?.tagName?.toLowerCase();
       if (tag === 'input' || tag === 'textarea' || tag === 'select' || e.target?.isContentEditable) {
+        return;
+      }
+
+      if (e.code === 'Space') {
+        if (!isReadOnly) {
+          e.preventDefault();
+          handleToggleFlow();
+        }
         return;
       }
 
@@ -565,7 +751,16 @@ export default function WhiteboardRoom() {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [handleUndo, handleRedo, handleDeleteSelected, handleDuplicateSelected, handleSelectTool, selectedIds, isReadOnly]);
+  }, [
+    handleUndo,
+    handleRedo,
+    handleDeleteSelected,
+    handleDuplicateSelected,
+    handleSelectTool,
+    handleToggleFlow,
+    selectedIds,
+    isReadOnly,
+  ]);
 
   const handleAddTechNode = (techType) => {
     if (isReadOnly) return;
@@ -647,41 +842,75 @@ export default function WhiteboardRoom() {
   };
 
   const handleRenameBoard = async (newName) => {
+    if (!boardMeta.isOwner) return;
+    const prevName = boardMeta.name;
     setBoardMeta((prev) => ({ ...prev, name: newName }));
     try {
       await api.put(`/boards/${roomId}`, { name: newName });
-      socket?.emit('board-meta-update', {
-        roomId,
-        name: newName,
-        defaultPermission: boardMeta.defaultPermission,
-        hasPassword: boardMeta.hasPassword,
-      });
       addToast(`Renamed board to '${newName}'`, 'success');
     } catch (err) {
       console.error('Rename failed:', err);
-      addToast('Failed to rename board', 'error');
+      setBoardMeta((prev) => ({ ...prev, name: prevName }));
+      addToast(err.response?.data?.message || 'Failed to rename board', 'error');
     }
   };
 
-  const handleSaveSettings = async ({ defaultPermission, password }) => {
+  const handleSaveSettings = async ({
+    defaultPermission,
+    password,
+    isClosed,
+    maxMembers,
+    pauseEditing,
+  }) => {
     const { data } = await api.put(`/boards/${roomId}`, {
       defaultPermission,
       password,
+      isClosed,
+      maxMembers,
+      pauseEditing,
     });
     setBoardMeta((prev) => ({
       ...prev,
       defaultPermission: data.defaultPermission,
+      isLocked: Boolean(data.isLocked),
+      isClosed: Boolean(data.isClosed),
+      maxMembers: data.maxMembers || null,
+      pauseEditing: Boolean(data.pauseEditing),
       hasPassword: data.hasPassword,
       password: data.password || '',
     }));
-    socket?.emit('board-meta-update', {
-      roomId,
-      name: boardMeta.name,
-      defaultPermission: data.defaultPermission,
-      hasPassword: data.hasPassword,
-    });
-    addToast('Room security settings updated', 'success');
+    addToast('Group settings updated', 'success');
   };
+
+  const handleUpdateMemberRole = useCallback(
+    (member, nextRole) => {
+      if (!boardMeta.isOwner || !socket) return;
+      socket.emit('member:role-updated', {
+        roomId,
+        targetSocketId: member.socketId,
+        targetUserId: member.userId,
+        permission: nextRole,
+      });
+      addToast(
+        `${member.userName || 'Member'} is now ${nextRole === 'viewer' ? 'Viewer' : 'Editor'}`,
+        'info'
+      );
+    },
+    [boardMeta.isOwner, socket, roomId, addToast]
+  );
+
+  const handleKickMember = useCallback(
+    (member) => {
+      if (!boardMeta.isOwner || !socket) return;
+      socket.emit('member:kick', {
+        roomId,
+        targetSocketId: member.socketId,
+        targetUserId: member.userId,
+      });
+      addToast(`Removed and banned ${member.userName || 'member'}`, 'warning');
+    },
+    [boardMeta.isOwner, socket, roomId, addToast]
+  );
 
   // Snapshots actions
   const handleCreateSnapshot = async (name) => {
@@ -885,6 +1114,7 @@ export default function WhiteboardRoom() {
           stagePos={stagePos}
           setStagePos={setStagePos}
           isFlowPlaying={isFlowPlaying}
+          flowSpeed={flowSpeed}
           isReadOnly={isReadOnly}
           cursors={cursors}
           remoteLasers={remoteLasers}
@@ -905,10 +1135,15 @@ export default function WhiteboardRoom() {
         onTriggerImageUpload={() => fileInputRef.current?.click()}
         onAddTechNode={handleAddTechNode}
         isFlowPlaying={isFlowPlaying}
-        onToggleFlow={() => setIsFlowPlaying((p) => !p)}
+        flowSpeed={flowSpeed}
+        onToggleFlow={handleToggleFlow}
+        onChangeFlowSpeed={handleChangeFlowSpeed}
         onOpenSnapshots={() => setIsSnapshotsOpen(true)}
         onExportPng={handleExportPng}
         onOpenShare={() => setIsShareOpen(true)}
+        onOpenGroupSettings={() => setIsGroupSettingsOpen(true)}
+        onOpenMembersTab={handleOpenMembersTab}
+        isOwner={boardMeta.isOwner}
         isMenuOpen={isMenuOpen}
         setIsMenuOpen={setIsMenuOpen}
         onToggleMenu={handleToggleMenu}
@@ -995,13 +1230,18 @@ export default function WhiteboardRoom() {
 
       <ChatDrawer
         isOpen={isChatOpen}
-        isMenuOpen={isMenuOpen}
         onToggle={handleToggleChat}
         onClose={() => setIsChatOpen(false)}
+        activeTab={chatDrawerTab}
+        onTabChange={setChatDrawerTab}
         messages={messages}
-        currentUserId={user?._id}
+        roomUsers={roomUsers}
+        currentUserId={currentUserId}
+        isOwner={boardMeta.isOwner}
         unreadCount={unreadCount}
         onSendMessage={handleSendMessage}
+        onUpdateMemberRole={handleUpdateMemberRole}
+        onKickMember={handleKickMember}
       />
 
       <ShareModal
@@ -1009,11 +1249,20 @@ export default function WhiteboardRoom() {
         onClose={() => setIsShareOpen(false)}
         roomId={roomId}
         boardName={boardMeta.name}
+      />
+
+      <GroupSettingsModal
+        isOpen={isGroupSettingsOpen}
+        onClose={() => setIsGroupSettingsOpen(false)}
+        boardName={boardMeta.name}
+        isOwner={boardMeta.isOwner}
         defaultPermission={boardMeta.defaultPermission}
         hasPassword={boardMeta.hasPassword}
         currentPassword={boardMeta.password}
-        roomUsers={roomUsers}
-        canManageSettings={!isReadOnly}
+        isClosed={boardMeta.isClosed}
+        maxMembers={boardMeta.maxMembers}
+        pauseEditing={boardMeta.pauseEditing}
+        currentMemberCount={roomUsers.length || 1}
         onSaveSettings={handleSaveSettings}
       />
 

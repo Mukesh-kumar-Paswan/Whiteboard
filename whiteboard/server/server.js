@@ -23,6 +23,8 @@ const io = new Server(server, {
   maxHttpBufferSize: 1e7, // 10MB for audio notes and large canvas payloads
 });
 
+app.set('io', io);
+
 app.use(
   cors({
     origin: clientOrigin,

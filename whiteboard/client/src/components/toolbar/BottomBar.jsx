@@ -219,6 +219,7 @@ export default function BottomBar({
                 ['Eraser', 'E or 0'],
                 ['Insert Image', 'I / Ctrl+V'],
                 ['Laser Pointer', 'K'],
+                ['Play Data Flow', 'Space'],
                 ['Duplicate', 'Ctrl + D'],
                 ['Undo', 'Ctrl + Z'],
                 ['Redo', 'Ctrl + Y'],

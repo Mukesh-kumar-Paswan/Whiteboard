@@ -2,6 +2,7 @@ const express = require('express');
 const crypto = require('crypto');
 const Board = require('../models/Board');
 const { protect } = require('../middleware/authMiddleware');
+const initSocketHandler = require('../socket/socketHandler');
 
 const router = express.Router();
 
@@ -68,6 +69,10 @@ router.post('/', protect, async (req, res) => {
       owner: board.owner,
       ownerName: board.ownerName,
       defaultPermission: board.defaultPermission,
+      isLocked: Boolean(board.isLocked),
+      isClosed: Boolean(board.isClosed),
+      maxMembers: board.maxMembers || null,
+      pauseEditing: Boolean(board.pauseEditing),
       hasPassword: Boolean(board.password),
       password: board.password,
       pages: board.pages,
@@ -85,16 +90,65 @@ router.post('/', protect, async (req, res) => {
 router.post('/:roomId/join', protect, async (req, res) => {
   try {
     const roomId = req.params.roomId.trim().toUpperCase();
-    const { password = '', requestedRole } = req.body;
+    const { password = '' } = req.body;
 
     const board = await Board.findOne({ roomId });
     if (!board) {
       return res.status(404).json({ message: 'Room not found' });
     }
 
+    const currentUserId = String(req.user?._id || req.user?.id || '');
     const isOwner =
       Boolean(board.owner) &&
-      board.owner.toString() === req.user._id.toString();
+      String(board.owner) === currentUserId;
+
+    const userEmailStr = (req.user?.email || '').trim().toLowerCase();
+    const bannedList = Array.isArray(board.bannedUsers)
+      ? board.bannedUsers.map((entry) => String(entry).trim())
+      : [];
+    const isBanned =
+      !isOwner &&
+      ((currentUserId && bannedList.includes(currentUserId)) ||
+        (userEmailStr && bannedList.some((entry) => entry.toLowerCase() === userEmailStr)));
+
+    if (isBanned) {
+      return res.status(403).json({
+        banned: true,
+        message: 'You are banned from rejoining this room',
+      });
+    }
+
+    if (Boolean(board.isClosed) && !isOwner) {
+      return res.status(403).json({
+        closed: true,
+        roomName: board.name,
+        message: 'This group is currently closed by the host',
+      });
+    }
+
+    if (Boolean(board.isLocked) && !isOwner) {
+      return res.status(403).json({
+        locked: true,
+        roomName: board.name,
+        message: 'This room is currently locked by the host',
+      });
+    }
+
+    const maxMembersCap =
+      typeof board.maxMembers === 'number' && board.maxMembers > 0 ? board.maxMembers : null;
+
+    if (maxMembersCap && !isOwner) {
+      const currentUsers = initSocketHandler.getRoomUsers ? initSocketHandler.getRoomUsers(roomId) : [];
+      const uniqueUserIds = new Set(currentUsers.map((u) => String(u.userId)));
+      const alreadyInRoom = currentUserId && uniqueUserIds.has(currentUserId);
+      if (!alreadyInRoom && uniqueUserIds.size >= maxMembersCap) {
+        return res.status(403).json({
+          full: true,
+          roomName: board.name,
+          message: 'This group has reached its maximum member limit',
+        });
+      }
+    }
 
     if (board.password && !isOwner && password !== board.password) {
       return res.status(403).json({
@@ -104,11 +158,19 @@ router.post('/:roomId/join', protect, async (req, res) => {
       });
     }
 
+    const storedRole =
+      currentUserId &&
+      board.memberPermissions &&
+      typeof board.memberPermissions === 'object' &&
+      ['editor', 'viewer'].includes(board.memberPermissions[currentUserId])
+        ? board.memberPermissions[currentUserId]
+        : null;
+
     let permission = board.defaultPermission;
     if (isOwner) {
       permission = 'editor';
-    } else if (requestedRole === 'viewer' || requestedRole === 'editor') {
-      permission = requestedRole;
+    } else if (storedRole) {
+      permission = storedRole;
     }
 
     return res.status(200).json({
@@ -117,6 +179,10 @@ router.post('/:roomId/join', protect, async (req, res) => {
       owner: board.owner,
       ownerName: board.ownerName,
       defaultPermission: board.defaultPermission,
+      isLocked: Boolean(board.isLocked),
+      isClosed: Boolean(board.isClosed),
+      maxMembers: board.maxMembers || null,
+      pauseEditing: Boolean(board.pauseEditing),
       hasPassword: Boolean(board.password),
       password: board.password,
       pages: board.pages,
@@ -135,14 +201,38 @@ router.post('/:roomId/join', protect, async (req, res) => {
 router.put('/:roomId', protect, async (req, res) => {
   try {
     const roomId = req.params.roomId.trim().toUpperCase();
-    const { name, pages, defaultPermission, password } = req.body;
+    const { name, pages, defaultPermission, password, isLocked, isClosed, maxMembers, pauseEditing } = req.body;
 
     const board = await Board.findOne({ roomId });
     if (!board) {
       return res.status(404).json({ message: 'Room not found' });
     }
 
+    const currentUserId = String(req.user?._id || req.user?.id || '');
+    const isOwner =
+      Boolean(board.owner) &&
+      String(board.owner) === currentUserId;
+
+    const hasGroupSettingsUpdate =
+      defaultPermission !== undefined ||
+      password !== undefined ||
+      isLocked !== undefined ||
+      isClosed !== undefined ||
+      maxMembers !== undefined ||
+      pauseEditing !== undefined;
+
+    if (hasGroupSettingsUpdate && !isOwner) {
+      return res.status(403).json({
+        message: 'Unauthorized: only the room host can update Group Settings',
+      });
+    }
+
     if (typeof name === 'string' && name.trim()) {
+      if (!isOwner) {
+        return res.status(403).json({
+          message: 'Unauthorized: only the room host can rename this room',
+        });
+      }
       board.name = name.trim();
     }
 
@@ -151,21 +241,58 @@ router.put('/:roomId', protect, async (req, res) => {
       board.markModified('pages');
     }
 
-    if (defaultPermission && ['editor', 'viewer'].includes(defaultPermission)) {
-      board.defaultPermission = defaultPermission;
-    }
+    if (isOwner) {
+      if (defaultPermission && ['editor', 'viewer'].includes(defaultPermission)) {
+        board.defaultPermission = defaultPermission;
+      }
 
-    if (typeof password === 'string') {
-      board.password = password.trim();
+      if (typeof password === 'string') {
+        board.password = password.trim();
+      }
+
+      if (typeof isLocked === 'boolean') {
+        board.isLocked = isLocked;
+      }
+
+      if (typeof isClosed === 'boolean') {
+        board.isClosed = isClosed;
+      }
+
+      if (maxMembers === null) {
+        board.maxMembers = null;
+      } else if (typeof maxMembers === 'number' && maxMembers >= 2 && maxMembers <= 20) {
+        board.maxMembers = Math.floor(maxMembers);
+      }
+
+      if (typeof pauseEditing === 'boolean') {
+        board.pauseEditing = pauseEditing;
+      }
     }
 
     await board.save();
+
+    const io = req.app.get('io');
+    if (io) {
+      if (typeof initSocketHandler.setRoomPauseState === 'function') {
+        initSocketHandler.setRoomPauseState(board.roomId, Boolean(board.pauseEditing));
+      }
+      if (typeof initSocketHandler.buildRoomSettingsPayload === 'function') {
+        io.to(board.roomId).emit(
+          'room:settings-updated',
+          initSocketHandler.buildRoomSettingsPayload(board, board.roomId)
+        );
+      }
+    }
 
     return res.status(200).json({
       message: 'Board saved',
       roomId: board.roomId,
       name: board.name,
       defaultPermission: board.defaultPermission,
+      isLocked: Boolean(board.isLocked),
+      isClosed: Boolean(board.isClosed),
+      maxMembers: board.maxMembers || null,
+      pauseEditing: Boolean(board.pauseEditing),
       hasPassword: Boolean(board.password),
       password: board.password,
       updatedAt: board.updatedAt,
@@ -231,6 +358,19 @@ router.post('/:roomId/snapshots/:snapshotId/restore', protect, async (req, res) 
     board.markModified('pages');
     await board.save();
 
+    const io = req.app.get('io');
+    if (io) {
+      if (typeof initSocketHandler.setRoomPauseState === 'function') {
+        initSocketHandler.setRoomPauseState(board.roomId, Boolean(board.pauseEditing));
+      }
+      if (typeof initSocketHandler.buildRoomSettingsPayload === 'function') {
+        io.to(board.roomId).emit(
+          'room:settings-updated',
+          initSocketHandler.buildRoomSettingsPayload(board, board.roomId)
+        );
+      }
+    }
+
     return res.status(200).json({
       message: 'Snapshot restored',
       pages: board.pages,
@@ -255,6 +395,19 @@ router.delete('/:roomId/snapshots/:snapshotId', protect, async (req, res) => {
     board.snapshots = board.snapshots.filter((s) => s.id !== snapshotId);
     board.markModified('snapshots');
     await board.save();
+
+    const io = req.app.get('io');
+    if (io) {
+      if (typeof initSocketHandler.setRoomPauseState === 'function') {
+        initSocketHandler.setRoomPauseState(board.roomId, Boolean(board.pauseEditing));
+      }
+      if (typeof initSocketHandler.buildRoomSettingsPayload === 'function') {
+        io.to(board.roomId).emit(
+          'room:settings-updated',
+          initSocketHandler.buildRoomSettingsPayload(board, board.roomId)
+        );
+      }
+    }
 
     return res.status(200).json({
       snapshots: board.snapshots,

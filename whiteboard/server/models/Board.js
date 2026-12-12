@@ -114,6 +114,30 @@ const boardSchema = new mongoose.Schema(
       enum: ['editor', 'viewer'],
       default: 'editor',
     },
+    isLocked: {
+      type: Boolean,
+      default: false,
+    },
+    isClosed: {
+      type: Boolean,
+      default: false,
+    },
+    maxMembers: {
+      type: Number,
+      default: null,
+    },
+    pauseEditing: {
+      type: Boolean,
+      default: false,
+    },
+    bannedUsers: {
+      type: [String],
+      default: [],
+    },
+    memberPermissions: {
+      type: mongoose.Schema.Types.Mixed,
+      default: {},
+    },
     pages: {
       type: [pageSchema],
       default: () => [{ id: 'page-1', name: 'Page 1', elements: [] }],

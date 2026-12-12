@@ -7,6 +7,7 @@ import {
   History,
   Download,
   Share2,
+  Shield,
   Save,
   Eye,
   Pencil,
@@ -28,6 +29,9 @@ import {
   Database,
   Zap,
   Inbox,
+  Cloud,
+  ShieldCheck,
+  Wand2,
   Diamond,
   Minus,
   Eraser,
@@ -51,12 +55,14 @@ const DRAWING_TOOLS = [
 ];
 
 const TECH_BLOCKS = [
-  { type: 'client', label: 'Client', icon: Monitor, color: 'text-sky-500' },
-  { type: 'api-gateway', label: 'API Gateway', icon: Network, color: 'text-purple-500' },
-  { type: 'server', label: 'App Server', icon: Server, color: 'text-emerald-500' },
   { type: 'database', label: 'Database', icon: Database, color: 'text-amber-500' },
-  { type: 'cache', label: 'Redis Cache', icon: Zap, color: 'text-red-500' },
-  { type: 'queue', label: 'Msg Queue', icon: Inbox, color: 'text-pink-500' },
+  { type: 'server', label: 'App Server', icon: Server, color: 'text-emerald-500' },
+  { type: 'client', label: 'Browser Client', icon: Monitor, color: 'text-cyan-500' },
+  { type: 'cache', label: 'Redis Cache', icon: Zap, color: 'text-rose-500' },
+  { type: 'queue', label: 'Msg Queue', icon: Inbox, color: 'text-purple-500' },
+  { type: 'cloud', label: 'Cloud Service', icon: Cloud, color: 'text-teal-500' },
+  { type: 'api-gateway', label: 'Load Balancer', icon: Network, color: 'text-violet-500' },
+  { type: 'auth', label: 'Auth / Firewall', icon: ShieldCheck, color: 'text-orange-500' },
 ];
 
 const LIGHT_BG_SWATCHES = [
@@ -85,9 +91,14 @@ export default function TopBar({
   onAddTechNode,
   isFlowPlaying,
   onToggleFlow,
+  flowSpeed = 1,
+  onChangeFlowSpeed,
   onOpenSnapshots,
   onExportPng,
   onOpenShare,
+  onOpenGroupSettings,
+  onOpenMembersTab,
+  isOwner = false,
   isMenuOpen = false,
   setIsMenuOpen,
   onToggleMenu,
@@ -160,7 +171,7 @@ export default function TopBar({
 
           <div className="h-4 w-[2px] bg-[var(--border-ink)] opacity-20" />
 
-          {editingTitle && !isReadOnly ? (
+          {editingTitle && isOwner ? (
             <div className="flex items-center gap-1 px-1">
               <input
                 type="text"
@@ -186,19 +197,23 @@ export default function TopBar({
                 <Check className="h-3.5 w-3.5" />
               </button>
             </div>
-          ) : (
-            <button
-              type="button"
-              disabled={isReadOnly}
-              onClick={() => !isReadOnly && setEditingTitle(true)}
-              title={isReadOnly ? boardName : 'Click to rename board'}
-              className="group flex max-w-[150px] items-center gap-1.5 rounded-lg px-2 py-1 text-left text-xs font-semibold transition hover:bg-[var(--hover-bg)] disabled:cursor-default disabled:hover:bg-transparent"
-            >
-              <span className="truncate">{boardName || 'Untitled'}</span>
-              {!isReadOnly && (
+          ) : isOwner ? (
+            <SketchTooltip content="Click to rename room" side="bottom">
+              <button
+                type="button"
+                onClick={() => setEditingTitle(true)}
+                className="group flex max-w-[150px] items-center gap-1.5 rounded-lg px-2 py-1 text-left text-xs font-semibold transition hover:bg-[var(--hover-bg)]"
+              >
+                <span className="truncate">{boardName || 'Untitled'}</span>
                 <Pencil className="h-3 w-3 shrink-0 opacity-0 transition group-hover:opacity-60" />
-              )}
-            </button>
+              </button>
+            </SketchTooltip>
+          ) : (
+            <SketchTooltip content="Only the host can rename this room" side="bottom">
+              <span className="flex max-w-[150px] cursor-default items-center gap-1.5 rounded-lg px-2 py-1 text-left text-xs font-semibold">
+                <span className="truncate">{boardName || 'Untitled'}</span>
+              </span>
+            </SketchTooltip>
           )}
 
           <span className="hidden rounded-md border border-[var(--border-ink)] bg-[var(--accent-soft)] px-1.5 py-0.5 font-mono text-[10px] font-bold text-[var(--accent-soft-ink)] sm:inline-block">
@@ -218,7 +233,7 @@ export default function TopBar({
           <div className="sketch-card absolute top-12 left-0 w-64 p-2 text-sm font-bold">
             {/* Prominent Share / Invite Collaborators Button */}
             <div className="mb-2 flex items-center gap-1.5">
-              <SketchTooltip content="Invite teammates & manage room security" side="right" className="block flex-1">
+              <SketchTooltip content="Copy Room ID or invite links" side="right" className="block flex-1">
                 <button
                   type="button"
                   onClick={() => {
@@ -232,8 +247,8 @@ export default function TopBar({
                 </button>
               </SketchTooltip>
               <InfoBadge
-                title="Live Collaboration Share"
-                description="Copy Editor or Viewer invite links, set a room password, and see active collaborators."
+                title="Share Invite Link"
+                description="Copy the Room ID or universal invite link to collaborate with teammates."
                 side="right"
               />
             </div>
@@ -302,28 +317,32 @@ export default function TopBar({
               />
             </div>
 
-            <div className="flex items-center justify-between rounded-lg px-2.5 py-2 transition hover:bg-[var(--hover-bg)]">
-              <button
-                type="button"
-                onClick={() => {
-                  setIsMenuOpen?.(false);
-                  onToggleFlow();
-                }}
-                className="flex flex-1 items-center gap-2.5 text-left"
-              >
-                {isFlowPlaying ? (
-                  <Square className="h-4 w-4 text-[#6965db]" />
-                ) : (
-                  <Play className="h-4 w-4 text-[var(--text-secondary)]" />
-                )}
-                <span>{isFlowPlaying ? 'Stop Data Flow' : 'Play Data Flow'}</span>
-              </button>
-              <InfoBadge
-                title="Data Flow Animation"
-                description="Animates glowing data packets along connector arrows to visualize traffic in your architecture."
-                side="right"
-              />
-            </div>
+            {isOwner && (
+              <div className="flex items-center justify-between rounded-lg px-2.5 py-2 transition hover:bg-[var(--hover-bg)]">
+                <SketchTooltip
+                  content="Configure room password, close group, max members & editing lock"
+                  side="right"
+                  className="block flex-1"
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsMenuOpen?.(false);
+                      onOpenGroupSettings?.();
+                    }}
+                    className="flex w-full items-center gap-2.5 text-left"
+                  >
+                    <Shield className="h-4 w-4 text-[var(--accent)]" />
+                    <span>Group Settings</span>
+                  </button>
+                </SketchTooltip>
+                <InfoBadge
+                  title="Group Settings"
+                  description="Manage room password, close/open group, max member limit, default join role, and pause non-owner editing."
+                  side="right"
+                />
+              </div>
+            )}
 
             {!isReadOnly && (
               <button
@@ -459,11 +478,11 @@ export default function TopBar({
         </div>
 
         {nodesOpen && !isReadOnly && (
-          <div className="sketch-card absolute top-13 right-0 w-56 p-2">
-            <p className="mb-1.5 px-1 text-[11px] font-bold tracking-wider text-[var(--ink-muted)] uppercase">
-              System Nodes
+          <div className="sketch-card absolute top-13 right-0 w-64 p-2.5">
+            <p className="mb-2 px-1 text-[11px] font-bold tracking-wider text-[var(--ink-muted)] uppercase">
+              Architecture Nodes
             </p>
-            <div className="grid grid-cols-2 gap-1">
+            <div className="grid grid-cols-2 gap-1.5">
               {TECH_BLOCKS.map((block) => {
                 const Icon = block.icon;
                 return (
@@ -474,7 +493,7 @@ export default function TopBar({
                         onAddTechNode(block.type);
                         setNodesOpen(false);
                       }}
-                      className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs font-bold transition hover:bg-[var(--hover-bg)]"
+                      className="flex w-full items-center gap-2 rounded-lg border border-transparent px-2 py-1.5 text-left text-xs font-bold transition hover:border-[var(--border-ink)]/30 hover:bg-[var(--hover-bg)]"
                     >
                       <Icon className={`h-3.5 w-3.5 shrink-0 ${block.color}`} />
                       <span className="truncate">{block.label}</span>
@@ -483,33 +502,63 @@ export default function TopBar({
                 );
               })}
             </div>
+
+            <div className="mt-2.5 border-t-2 border-dashed border-[var(--border-ink)]/20 pt-2.5">
+              <SketchTooltip
+                content="Custom AI Node generator — coming soon!"
+                side="bottom"
+                className="block w-full"
+              >
+                <div
+                  role="button"
+                  aria-disabled="true"
+                  className="flex w-full cursor-not-allowed items-center justify-between gap-2 rounded-xl border-2 border-dashed border-[var(--accent)]/55 bg-[var(--accent-soft)]/50 px-2.5 py-2 text-xs font-bold opacity-85"
+                >
+                  <span className="flex items-center gap-1.5 text-[var(--accent-soft-ink)]">
+                    <Wand2 className="h-3.5 w-3.5 shrink-0" />
+                    <span>Create Custom Node</span>
+                  </span>
+                  <span className="rounded-full border border-[var(--border-ink)] bg-[var(--marigold)]/30 px-1.5 py-0.5 text-[9px] font-bold whitespace-nowrap">
+                    AI • Soon
+                  </span>
+                </div>
+              </SketchTooltip>
+            </div>
           </div>
         )}
       </div>
 
-      {/* Top-Right Collaboration & Share Island */}
+      {/* Top-Right Collaboration & Flow Island */}
       <div className="pointer-events-auto fixed top-3 right-3 z-20 flex items-center gap-2">
-        {roomUsers.length > 0 && (
-          <div className="hidden items-center -space-x-1.5 lg:flex">
-            {roomUsers.slice(0, 4).map((u) => (
-              <div
-                key={u.socketId}
-                title={`${u.userName} (${u.permission})`}
-                style={{ backgroundColor: u.color || '#6965db' }}
-                className="flex h-8 w-8 items-center justify-center rounded-full border-2 border-[var(--border-ink)] text-xs font-bold text-white shadow-[2px_2px_0px_var(--shadow-ink)]"
-              >
-                {(u.userName || 'U').charAt(0).toUpperCase()}
-              </div>
-            ))}
-            {roomUsers.length > 4 && (
-              <div className="sketch-island flex h-8 w-8 items-center justify-center rounded-full text-[10px] font-bold">
-                +{roomUsers.length - 4}
-              </div>
-            )}
-          </div>
-        )}
-
         <div className="sketch-island flex items-center gap-1.5 px-2 py-1.5">
+          {roomUsers.length > 0 && (
+            <SketchTooltip
+              content={`View Members (${roomUsers.length})`}
+              side="bottom"
+            >
+              <button
+                type="button"
+                onClick={() => onOpenMembersTab?.()}
+                aria-label={`View Members (${roomUsers.length})`}
+                className="flex items-center -space-x-2 rounded-lg px-1 py-0.5 transition hover:bg-[var(--hover-bg)]"
+              >
+                {roomUsers.slice(0, 3).map((u) => (
+                  <span
+                    key={u.socketId}
+                    style={{ backgroundColor: u.color || '#FF6B6B' }}
+                    className="flex h-7 w-7 items-center justify-center rounded-full border-2 border-[var(--border-ink)] text-[11px] font-bold text-white shadow-[1px_1px_0px_var(--shadow-ink)]"
+                  >
+                    {(u.userName || 'U').charAt(0).toUpperCase()}
+                  </span>
+                ))}
+                {roomUsers.length > 3 && (
+                  <span className="flex h-7 min-w-7 items-center justify-center rounded-full border-2 border-[var(--border-ink)] bg-[var(--surface-muted)] px-1.5 text-[10px] font-bold text-[var(--ink)] shadow-[1px_1px_0px_var(--shadow-ink)]">
+                    +{roomUsers.length - 3}
+                  </span>
+                )}
+              </button>
+            </SketchTooltip>
+          )}
           <SketchTooltip
             content={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
             side="bottom"
@@ -530,16 +579,28 @@ export default function TopBar({
 
           <div className="hidden items-center gap-1 sm:flex">
             <SketchTooltip
-              content={isFlowPlaying ? 'Stop Data Flow Animation' : 'Play Data Flow Animation'}
+              content={
+                isReadOnly
+                  ? 'Controlled by room Editors'
+                  : isFlowPlaying
+                    ? 'Stop Data Flow Animation'
+                    : 'Play Data Flow Animation'
+              }
+              shortcut={isReadOnly ? undefined : 'Space'}
               side="bottom"
             >
               <button
                 type="button"
-                onClick={onToggleFlow}
+                disabled={isReadOnly}
+                onClick={() => {
+                  if (!isReadOnly) onToggleFlow?.();
+                }}
                 className={`flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-bold transition ${
-                  isFlowPlaying
-                    ? 'bg-[var(--accent-soft)] text-[var(--accent-soft-ink)]'
-                    : 'hover:bg-[var(--hover-bg)]'
+                  isReadOnly
+                    ? 'cursor-not-allowed opacity-50'
+                    : isFlowPlaying
+                      ? 'bg-[var(--accent-soft)] text-[var(--accent-soft-ink)]'
+                      : 'hover:bg-[var(--hover-bg)]'
                 }`}
               >
                 {isFlowPlaying ? (
@@ -550,9 +611,32 @@ export default function TopBar({
                 <span className="hidden xl:inline">{isFlowPlaying ? 'Stop' : 'Flow'}</span>
               </button>
             </SketchTooltip>
+            {isFlowPlaying && !isReadOnly && (
+              <div className="flex items-center gap-0.5 rounded-lg border border-[var(--border-ink)]/30 bg-[var(--surface-muted)] p-0.5">
+                {[
+                  { value: 0.5, label: '0.5x', title: 'Slow Flow (0.5x)' },
+                  { value: 1, label: '1x', title: 'Normal Flow (1x)' },
+                  { value: 2, label: '2x', title: 'Fast Flow (2x)' },
+                ].map((opt) => (
+                  <SketchTooltip key={opt.value} content={opt.title} side="bottom">
+                    <button
+                      type="button"
+                      onClick={() => onChangeFlowSpeed?.(opt.value)}
+                      className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold transition ${
+                        flowSpeed === opt.value
+                          ? 'bg-[var(--accent)] text-white shadow-sm'
+                          : 'text-[var(--ink-muted)] hover:bg-[var(--hover-bg)] hover:text-[var(--ink)]'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  </SketchTooltip>
+                ))}
+              </div>
+            )}
             <InfoBadge
-              title="Data Flow Mode"
-              description="Animates glowing packets along arrows so you can visualize how requests flow through your system."
+              title="Play Data Flow (Space)"
+              description="Press Spacebar to toggle synced data flow pulses across arrows and architecture nodes for everyone in the room."
               side="bottom"
             />
           </div>

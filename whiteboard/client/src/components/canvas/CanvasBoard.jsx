@@ -137,7 +137,7 @@ const hitTestAnyElement = (elements, x, y, elementsMap) => {
   return null;
 };
 
-function CanvasImage({ element, isSelected, isDraggable, onSelect, onDragMove, onDragEnd, onTransformEnd }) {
+function CanvasImage({ element, isSelected, isDraggable, onSelect, onDragStart, onDragMove, onDragEnd, onTransformEnd }) {
   const [img, setImg] = useState(null);
 
   useEffect(() => {
@@ -170,6 +170,7 @@ function CanvasImage({ element, isSelected, isDraggable, onSelect, onDragMove, o
       draggable={isDraggable}
       onClick={(e) => onSelect(e, element)}
       onTap={(e) => onSelect(e, element)}
+      onDragStart={(e) => onDragStart?.(e, element)}
       onDragMove={(e) => onDragMove(e, element)}
       onDragEnd={(e) => onDragEnd(e, element)}
       onTransformEnd={(e) => onTransformEnd(e, element)}
@@ -316,6 +317,7 @@ export default function CanvasBoard({
   stagePos,
   setStagePos,
   isFlowPlaying,
+  flowSpeed = 1,
   isReadOnly,
   cursors,
   remoteLasers = {},
@@ -461,13 +463,13 @@ export default function CanvasBoard({
     const tick = (now) => {
       const delta = (now - lastTime) / 1000;
       lastTime = now;
-      setFlowProgress((prev) => (prev + delta * 0.45) % 1);
+      setFlowProgress((prev) => (prev + delta * 0.45 * flowSpeed) % 1);
       animationFrameId = requestAnimationFrame(tick);
     };
 
     animationFrameId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(animationFrameId);
-  }, [isFlowPlaying]);
+  }, [isFlowPlaying, flowSpeed]);
 
   const getPointerWorldPos = (stage) => {
     const pointer = stage.getPointerPosition();
@@ -871,6 +873,62 @@ export default function CanvasBoard({
     }
   };
 
+  const applyGroupDelta = (list, snap, dx, dy) => {
+    return list.map((item) => {
+      const orig = snap.get(item.id);
+      if (orig) {
+        if (orig.type === 'arrow') {
+          const fromMoved = Boolean(orig.fromId && snap.has(orig.fromId));
+          const toMoved = Boolean(orig.toId && snap.has(orig.toId));
+          const pts = [...(orig.points || [0, 0, 0, 0])];
+          if (!orig.fromId || fromMoved) {
+            pts[0] += dx;
+            pts[1] += dy;
+          }
+          if (!orig.toId || toMoved) {
+            pts[2] += dx;
+            pts[3] += dy;
+          }
+          const shiftCtrl = (fromMoved && toMoved) || (!orig.fromId && !orig.toId);
+          return {
+            ...orig,
+            points: pts,
+            controlPoint:
+              shiftCtrl && orig.controlPoint
+                ? { x: orig.controlPoint.x + dx, y: orig.controlPoint.y + dy }
+                : orig.controlPoint,
+          };
+        }
+        if (orig.type === 'pencil' || orig.type === 'line') {
+          return {
+            ...orig,
+            points: (orig.points || []).map((v, idx) => (idx % 2 === 0 ? v + dx : v + dy)),
+            controlPoint: orig.controlPoint
+              ? { x: orig.controlPoint.x + dx, y: orig.controlPoint.y + dy }
+              : orig.controlPoint,
+          };
+        }
+        return { ...orig, x: orig.x + dx, y: orig.y + dy };
+      }
+
+      if (
+        item.type === 'arrow' &&
+        item.fromId &&
+        item.toId &&
+        snap.has(item.fromId) &&
+        snap.has(item.toId) &&
+        item.controlPoint
+      ) {
+        return {
+          ...item,
+          controlPoint: { x: item.controlPoint.x + dx, y: item.controlPoint.y + dy },
+        };
+      }
+
+      return item;
+    });
+  };
+
   const handleElementDragStart = (e, el) => {
     if (isReadOnly) return;
     if (selectedIds.length > 1 && selectedIds.includes(el.id)) {
@@ -895,20 +953,7 @@ export default function CanvasBoard({
       const dx = e.target.x() - groupDragStartRef.current.startPos.x;
       const dy = e.target.y() - groupDragStartRef.current.startPos.y;
       if (isLineLike) e.target.position({ x: 0, y: 0 });
-      const snap = groupDragStartRef.current.snapshot;
-      const updated = elements.map((item) => {
-        const orig = snap.get(item.id);
-        if (!orig) return item;
-        if (orig.type === 'pencil' || orig.type === 'line' || orig.type === 'arrow') {
-          return {
-            ...orig,
-            fromId: undefined,
-            toId: undefined,
-            points: (orig.points || []).map((v, idx) => (idx % 2 === 0 ? v + dx : v + dy)),
-          };
-        }
-        return { ...orig, x: orig.x + dx, y: orig.y + dy };
-      });
+      const updated = applyGroupDelta(elements, groupDragStartRef.current.snapshot, dx, dy);
       onElementsChange(updated, false);
       return;
     }
@@ -931,19 +976,7 @@ export default function CanvasBoard({
       if (isLineLike) e.target.position({ x: 0, y: 0 });
       const snap = groupDragStartRef.current.snapshot;
       groupDragStartRef.current = null;
-      const updated = elements.map((item) => {
-        const orig = snap.get(item.id);
-        if (!orig) return item;
-        if (orig.type === 'pencil' || orig.type === 'line' || orig.type === 'arrow') {
-          return {
-            ...orig,
-            fromId: undefined,
-            toId: undefined,
-            points: (orig.points || []).map((v, idx) => (idx % 2 === 0 ? v + dx : v + dy)),
-          };
-        }
-        return { ...orig, x: orig.x + dx, y: orig.y + dy };
-      });
+      const updated = applyGroupDelta(elements, snap, dx, dy);
       onElementsChange(updated, true);
       return;
     }
@@ -960,6 +993,9 @@ export default function CanvasBoard({
               fromId: undefined,
               toId: undefined,
               points: (item.points || []).map((v, idx) => (idx % 2 === 0 ? v + dx : v + dy)),
+              controlPoint: item.controlPoint
+                ? { x: item.controlPoint.x + dx, y: item.controlPoint.y + dy }
+                : item.controlPoint,
             }
           : item
       );
@@ -1198,7 +1234,10 @@ export default function CanvasBoard({
                   isDraggable={canDragShapes}
                   showPorts={showPorts}
                   theme={theme}
+                  isFlowPlaying={isFlowPlaying}
+                  flowProgress={flowProgress}
                   onSelect={handleElementSelect}
+                  onDragStart={handleElementDragStart}
                   onDragMove={handleElementDragMove}
                   onDragEnd={handleElementDragEnd}
                   onDblClick={(_, item) => openTextEditor(item)}
@@ -1286,6 +1325,7 @@ export default function CanvasBoard({
                   isSelected={isSelected}
                   isDraggable={canDragShapes}
                   onSelect={handleElementSelect}
+                  onDragStart={handleElementDragStart}
                   onDragMove={handleElementDragMove}
                   onDragEnd={handleElementDragEnd}
                   onTransformEnd={handleTransformEnd}
@@ -1636,6 +1676,7 @@ export default function CanvasBoard({
           <Transformer
             ref={trRef}
             rotateEnabled={false}
+            keepRatio={Boolean(selectedId && elementsMap.get(selectedId)?.type === 'tech')}
             enabledAnchors={
               selectedId && elementsMap.get(selectedId)?.type === 'text'
                 ? [
@@ -1646,6 +1687,8 @@ export default function CanvasBoard({
                     'bottom-left',
                     'bottom-right',
                   ]
+                : selectedId && elementsMap.get(selectedId)?.type === 'tech'
+                ? ['top-left', 'top-right', 'bottom-left', 'bottom-right']
                 : undefined
             }
             borderStroke="#7950F2"

@@ -9,8 +9,6 @@ import {
   Bold,
   Italic,
   Underline,
-  MousePointer2,
-  BoxSelect,
   FlipHorizontal2,
 } from 'lucide-react';
 import { SketchTooltip, InfoBadge } from '../common/SketchTooltip';
@@ -87,8 +85,6 @@ const FONT_FAMILIES = [
 
 export default function LeftToolbar({
   activeTool,
-  selectMode = 'single',
-  setSelectMode,
   laserColor = '#FF4D4F',
   setLaserColor,
   selectedElement,
@@ -135,9 +131,11 @@ export default function LeftToolbar({
   const hasSelection = selectedIds.length > 0;
   const isMultiSelect = selectedIds.length > 1;
 
-  // Hide panel completely in Read-Only (unless Laser is active), or on Hand/Pan and Eraser tools when nothing is selected
+  // Hide panel completely in Read-Only (unless Laser is active), or on Select/Hand/Pan/Eraser when nothing is selected
   if (isReadOnly && activeTool !== 'laser') return null;
-  if (!hasSelection && (activeTool === 'pan' || activeTool === 'eraser')) return null;
+  if (!hasSelection && (activeTool === 'pan' || activeTool === 'eraser' || activeTool === 'select')) {
+    return null;
+  }
 
   const isDark = theme === 'dark';
   const strokeColors = isDark ? DARK_STROKE_COLORS : LIGHT_STROKE_COLORS;
@@ -148,21 +146,21 @@ export default function LeftToolbar({
   const isSelectIdle = !hasSelection && activeTool === 'select';
   const isTextMode = !isMultiSelect && targetType === 'text';
   const isImageMode = !isMultiSelect && targetType === 'image';
+  const isNodeMode = !isMultiSelect && targetType === 'tech';
   const isArrowOrLine = !isMultiSelect && (targetType === 'arrow' || targetType === 'line');
   const isPencil = !isMultiSelect && targetType === 'pencil';
   const isClosedShape =
     !isMultiSelect &&
     (targetType === 'rect' ||
       targetType === 'diamond' ||
-      targetType === 'circle' ||
-      targetType === 'tech');
+      targetType === 'circle');
 
   const showStrokeColor = isTextMode || isArrowOrLine || isPencil || isClosedShape;
   const showFillColor = isClosedShape;
   const showStrokeWidth = isArrowOrLine || isPencil || isClosedShape;
   const showStrokeStyle = isArrowOrLine || isPencil || isClosedShape;
   const showCorners =
-    !isMultiSelect && (targetType === 'rect' || targetType === 'image' || targetType === 'tech');
+    !isMultiSelect && (targetType === 'rect' || targetType === 'image');
 
   const activeStroke =
     selectedElement?.type === 'text'
@@ -195,49 +193,6 @@ export default function LeftToolbar({
 
   return (
     <aside className="sketch-island pointer-events-auto fixed top-1/2 right-4 z-20 flex max-h-[78vh] w-52 -translate-y-1/2 flex-col gap-3 overflow-y-auto p-3 select-none">
-      {/* Selection Mode Toggle (when Select tool is active) */}
-      {(isSelectIdle || activeTool === 'select') && !isReadOnly && (
-        <div>
-          <div className="mb-1.5 flex items-center justify-between">
-            <span className="text-xs font-bold text-[var(--ink-muted)]">Selection mode</span>
-            <InfoBadge
-              title="Selection Mode"
-              description="Single Select clicks one object at a time. Area Box lets you drag a rectangle to select and move multiple items together."
-              side="left"
-            />
-          </div>
-          <div className="grid grid-cols-2 gap-1.5">
-            <SketchTooltip content="Single Select" side="left" className="block w-full">
-              <button
-                type="button"
-                onClick={() => setSelectMode('single')}
-                className={`flex h-7 w-full items-center justify-center gap-1 rounded-lg border-2 text-[11px] font-bold transition ${
-                  selectMode === 'single'
-                    ? 'border-[var(--border-ink)] bg-[var(--accent-soft)] text-[var(--accent-soft-ink)] shadow-[2px_2px_0px_var(--shadow-ink)]'
-                    : 'border-transparent bg-[var(--surface-muted)] opacity-75 hover:opacity-100'
-                }`}
-              >
-                <MousePointer2 className="h-3 w-3" />
-                <span>Single</span>
-              </button>
-            </SketchTooltip>
-            <SketchTooltip content="Area / Drag Box Select" side="left" className="block w-full">
-              <button
-                type="button"
-                onClick={() => setSelectMode('area')}
-                className={`flex h-7 w-full items-center justify-center gap-1 rounded-lg border-2 text-[11px] font-bold transition ${
-                  selectMode === 'area'
-                    ? 'border-[var(--border-ink)] bg-[var(--accent-soft)] text-[var(--accent-soft-ink)] shadow-[2px_2px_0px_var(--shadow-ink)]'
-                    : 'border-transparent bg-[var(--surface-muted)] opacity-75 hover:opacity-100'
-                }`}
-              >
-                <BoxSelect className="h-3 w-3" />
-                <span>Area Box</span>
-              </button>
-            </SketchTooltip>
-          </div>
-        </div>
-      )}
 
       {/* Laser Beam Color (Laser Pointer only) */}
       {isLaserMode && (
@@ -282,13 +237,15 @@ export default function LeftToolbar({
         <div>
           <div className="mb-1.5 flex items-center justify-between">
             <span className="text-xs font-bold text-[var(--ink-muted)]">
-              {isTextMode ? 'Text color' : 'Stroke'}
+              {isTextMode ? 'Text color' : isNodeMode ? 'Node accent' : 'Stroke'}
             </span>
             <InfoBadge
-              title={isTextMode ? 'Text Color' : 'Stroke Color'}
+              title={isTextMode ? 'Text Color' : isNodeMode ? 'Node Accent Color' : 'Stroke Color'}
               description={
                 isTextMode
                   ? 'Sets the color of your text.'
+                  : isNodeMode
+                  ? 'Tints the accent surfaces and highlights of the selected architecture node.'
                   : 'Sets the outline and line color for shapes, lines, arrows, and freehand drawings.'
               }
               side="left"
@@ -466,6 +423,65 @@ export default function LeftToolbar({
                 </SketchTooltip>
               );
             })}
+          </div>
+        </div>
+      )}
+
+      {/* Node Properties (Color Theme, Layout, Label, Sub-label) */}
+      {isNodeMode && selectedElement && (
+        <div className="space-y-2.5">
+          <div>
+            <div className="mb-1.5 flex items-center justify-between">
+              <span className="text-xs font-bold text-[var(--ink-muted)]">Color Theme</span>
+              <InfoBadge
+                title="Node Color Theme"
+                description="Recolors the node's illustration accents and framed card border in both Light and Dark mode."
+                side="left"
+              />
+            </div>
+            <div className="grid grid-cols-6 gap-1.5">
+              {strokeColors.map((color) => (
+                <SketchTooltip key={color.hex} content={color.name} side="left">
+                  <button
+                    type="button"
+                    onClick={() => onUpdateSelected({ stroke: color.hex })}
+                    aria-label={color.name}
+                    style={{ backgroundColor: color.hex }}
+                    className={`h-6 w-6 rounded-md border-2 transition ${
+                      (selectedElement.stroke || '').toLowerCase() === color.hex.toLowerCase()
+                        ? 'scale-105 border-[var(--accent)] ring-2 ring-[var(--accent)]/30'
+                        : 'border-[var(--border-ink)] hover:scale-105'
+                    }`}
+                  />
+                </SketchTooltip>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <label className="mb-1 block text-xs font-bold text-[var(--ink-muted)]">
+              Node Label
+            </label>
+            <input
+              type="text"
+              value={selectedElement.label || ''}
+              onChange={(e) => onUpdateSelected({ label: e.target.value })}
+              placeholder="e.g., Primary DB"
+              className="sketch-input w-full px-2.5 py-1.5 text-xs font-bold"
+            />
+          </div>
+
+          <div>
+            <label className="mb-1 block text-xs font-bold text-[var(--ink-muted)]">
+              Tech Stack Tag
+            </label>
+            <input
+              type="text"
+              value={selectedElement.subtitle ?? ''}
+              onChange={(e) => onUpdateSelected({ subtitle: e.target.value })}
+              placeholder="e.g., PostgreSQL, REST / gRPC"
+              className="sketch-input w-full px-2.5 py-1.5 text-xs font-bold"
+            />
           </div>
         </div>
       )}
